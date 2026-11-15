@@ -54,13 +54,18 @@ class NotiflyAlerter(Alerter):
         except RequestException as e:
             raise EAException("Error posting to Notifly: %s" % e)
 
-        # Notifly answers 201 even when it did not run the workflow, the body says why.
+        # Notifly answers 201 when it understood the request, also when it queued nothing (workflow off,
+        # no steps, unknown tenant). The body then says acknowledged false and why.
         try:
             result = response.json().get('data', {})
         except ValueError:
             result = {}
         if result.get('acknowledged') is False:
-            raise EAException("Notifly did not accept the trigger: %s %s" % (result.get('status'), result.get('error', '')))
+            reason = result.get('error', '')
+            if isinstance(reason, list):
+                reason = ', '.join(str(r) for r in reason)
+            details = ' '.join(str(part) for part in (result.get('status'), reason) if part)
+            raise EAException("Notifly did not accept the trigger: %s" % details)
 
         elastalert_logger.info("Alert sent to Notifly workflow %s" % self.notifly_workflow)
 

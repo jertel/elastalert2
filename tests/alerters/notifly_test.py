@@ -126,12 +126,12 @@ def test_notifly_alert_not_acknowledged():
     alert = NotiflyAlerter(rule)
     with mock.patch('requests.post') as mock_post_request:
         mock_post_request.return_value.json.return_value = {
-            'data': {'acknowledged': False, 'status': 'trigger_not_active', 'error': []}
+            'data': {'acknowledged': False, 'status': 'trigger_not_active', 'error': ['workflow is paused', 'no subscriber']}
         }
         with pytest.raises(EAException) as ea:
             alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
 
-    assert 'Notifly did not accept the trigger: trigger_not_active' in str(ea.value)
+    assert 'Notifly did not accept the trigger: trigger_not_active workflow is paused, no subscriber' in str(ea.value)
 
 
 def test_notifly_alert_acknowledged():
