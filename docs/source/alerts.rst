@@ -39,6 +39,7 @@ or
       - matrixhookshot
       - mattermost
       - ms_power_automate
+      - notifly
       - opsgenie
       - pagerduty
       - pagertree
@@ -1740,6 +1741,46 @@ Example usage::
 
   ms_power_automate_webhook_url: >-
     webhook 
+
+Notifly
+~~~~~~~
+
+Notifly alerter will trigger a Notifly workflow for a single subscriber, using the Notifly REST API. The workflow decides which channels the notification goes out on (email, SMS, push, chat, in-app). The alert text is passed to the workflow as ``payload.title`` and ``payload.body``, so the workflow templates can use those two variables.
+
+The alerter requires the following options:
+
+``notifly_api_key``: Notifly API key.
+
+``notifly_workflow``: The trigger identifier of the workflow to run, as shown on the workflow page in Notifly.
+
+``notifly_subscriber_id``: The ``subscriberId`` of the Notifly subscriber that receives the notification.
+
+Optional:
+
+``notifly_api_url``: Base URL of the Notifly API. Defaults to ``https://api.notifly.io/v1``.
+
+``notifly_title``: Value sent as ``payload.title``. Defaults to the `alert_subject <https://elastalert2.readthedocs.io/en/latest/alerts.html#alert-subject>`_, or the rule name if no subject is set. A title is always sent, because some workflow steps, such as email, fail on an empty subject.
+
+``notifly_payload``: A map of extra fields to add to the payload, for use in the workflow templates. ``title`` and ``body`` are always set by the alerter and override the same keys here.
+
+``notifly_proxy``: By default ElastAlert 2 will not use a network proxy to send notifications to Notifly. Set this option using ``hostname:port`` if you need to use a proxy. Only supports https.
+
+``notifly_timeout``: Timeout in seconds for the request to Notifly. Defaults to ``10``.
+
+Notifly answers ``201`` when it understood the request, also when it queued nothing, for example when the workflow is switched off or has no steps. ElastAlert 2 reads the ``acknowledged`` field of the response and raises an error, with the reason Notifly gives, when it is ``false``.
+
+One trigger is sent per alert. When an alert holds several matches, for example with ``aggregation``, they are all in ``payload.body`` of that one trigger.
+
+Example usage::
+
+    alert:
+      - "notifly"
+    notifly_api_key: "xxxxx"
+    notifly_workflow: "elastalert"
+    notifly_subscriber_id: "oncall"
+    notifly_payload:
+      team: "platform"
+
 
 OpsGenie
 ~~~~~~~~
