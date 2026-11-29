@@ -276,6 +276,7 @@ properties:
   max_scrolling: {type: integer}
   max_threads: {type: integer}
   misfire_grace_time: {type: integer}
+  run_cron: {type: string}
 
   owner: {type: string}
   priority: {type: integer}

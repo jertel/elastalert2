@@ -767,3 +767,14 @@ def test_load_options_esql_limit(rule_limit, conf_limit, expected):
         test_rule_copy['max_query_size'] = rule_limit
     rules_loader.load_options(test_rule_copy, test_config_copy, 'filename.yaml')
     assert test_rule_copy['filter'] == [{'esql': expected}, {'term': {'key': 'value'}}]
+
+
+def test_load_options_run_cron():
+    rules_loader = FileRulesLoader(test_config)
+    test_rule_copy = dict(copy.deepcopy(test_rule), run_cron='0 9 * * 1-5')
+    rules_loader.load_options(test_rule_copy, test_config, 'filename.yaml')
+    assert test_rule_copy['run_cron'] == '0 9 * * 1-5'
+
+    test_rule_copy = dict(copy.deepcopy(test_rule), run_cron='not a cron')
+    with pytest.raises(EAException, match='Invalid run_cron expression: not a cron'):
+        rules_loader.load_options(test_rule_copy, test_config, 'filename.yaml')

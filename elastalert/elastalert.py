@@ -22,6 +22,8 @@ import statsd
 import pytz
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.executors.pool import ThreadPoolExecutor
+from apscheduler.triggers.base import BaseTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from croniter import croniter
 from elasticsearch.exceptions import ConnectionError
 from elasticsearch.exceptions import ElasticsearchException
@@ -43,6 +45,20 @@ from elastalert.util import (add_keyword_postfix, cronite_datetime_to_timestamp,
                              parse_duration, pretty_ts, replace_dots_in_field_names, seconds, set_es_key,
                              should_scrolling_continue, total_seconds, ts_add, ts_now, ts_to_dt, unix_to_dt,
                              ts_utc_to_tz)
+
+
+class CroniterTrigger(BaseTrigger):
+    """ Fires on a cron expression evaluated in UTC. Uses croniter rather than APScheduler's CronTrigger, which
+    treats day of week 0 as Monday, so the syntax matches limit_execution and the aggregation schedule. """
+
+    def __init__(self, expr):
+        self.expr = expr
+
+    def get_next_fire_time(self, previous_fire_time, now):
+        return croniter(self.expr, now.astimezone(pytz.utc)).get_next(datetime.datetime)
+
+    def __str__(self):
+        return 'cron[%s]' % self.expr
 
 
 class ElastAlerter(object):
@@ -1068,14 +1084,18 @@ class ElastAlerter(object):
                 continue
             new_rule[prop] = rule[prop]
 
-        job = self.scheduler.add_job(self.handle_rule_execution, 'interval',
+        if new_rule.get('run_cron'):
+            trigger = CroniterTrigger(new_rule['run_cron'])
+        else:
+            trigger = IntervalTrigger(seconds=new_rule['run_every'].total_seconds(), jitter=5)
+        job = self.scheduler.add_job(self.handle_rule_execution, trigger,
                                      args=[new_rule],
-                                     seconds=new_rule['run_every'].total_seconds(),
                                      id=new_rule['name'],
                                      name="Rule: %s" % (new_rule['name']),
-                                     max_instances=1,
-                                     jitter=5)
-        job.modify(next_run_time=datetime.datetime.now() + datetime.timedelta(seconds=random.randint(0, 15)))
+                                     max_instances=1)
+        # Cron rules wait for their first scheduled time, interval rules start right away
+        if not new_rule.get('run_cron'):
+            job.modify(next_run_time=datetime.datetime.now() + datetime.timedelta(seconds=random.randint(0, 15)))
 
         return new_rule
 
