@@ -5,7 +5,7 @@
 
 ## New features
 - [SMSTunnel] New SMSTunnel alerter - [#1782](https://github.com/jertel/elastalert2/pull/1782) - @narcisbodea
-- Add `run_cron` rule option to schedule rule execution with a cron expression - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @kingchun1991
+- Add `run_cron` rule option to schedule rule execution with a cron expression - [#1784](https://github.com/jertel/elastalert2/pull/1784) - @kingchun1991
 
 ## Other changes
 - [PagerDuty] Pinned requests-ntlm2 to 6.6.0 since 7.x has breaking changes - [#1783](https://github.com/jertel/elastalert2/pull/1783) - @jertel
