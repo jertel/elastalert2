@@ -5,7 +5,7 @@ from Cryptodome.Hash import MD4
 from elastalert.util import EAException, lookup_es_key, elastalert_logger
 from elastalert.alerts import Alerter, DateTimeEncoder
 from requests import RequestException
-from requests_ntlm2 import HttpNtlmAdapter
+from requests_ntlm2.proxy.adapters.ntlm import HttpNtlmAdapter
 
 
 # requests-ntlm2 expects "LM:NT"; this conventional empty LM hash fills the unused LM field.
