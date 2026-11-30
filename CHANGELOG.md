@@ -8,7 +8,7 @@
 
 ## Other changes
 - [PagerDuty] Pinned requests-ntlm2 to 6.6.0 since 7.x has breaking changes - [#1783](https://github.com/jertel/elastalert2/pull/1783) - @jertel
-- [PagerDuty] Upgraded requests-ntlm2 to 7.x and import HttpNtlmAdapter from its new module path - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @TBD
+- [PagerDuty] Upgraded requests-ntlm2 to 7.x and import HttpNtlmAdapter from its new module path - [#1786](https://github.com/jertel/elastalert2/pull/1786) - @kurisukun
 
 # 2.32.0
 
