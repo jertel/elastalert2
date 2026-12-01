@@ -8,6 +8,22 @@ from elasticsearch import RequestsHttpConnection
 from elasticsearch.client import _make_path
 from elasticsearch.client import query_params
 from elasticsearch.exceptions import TransportError
+from requests.adapters import HTTPAdapter
+
+
+class PooledRequestsHttpConnection(RequestsHttpConnection):
+    """ :class:`RequestsHttpConnection` that can keep more than 10 idle sockets per host.
+
+    requests keeps at most 10. A socket returned while the pool is full is closed ("Connection pool is
+    full, discarding connection") and the next request opens a new one, so more than 10 concurrent
+    requests on one client keep paying for TCP and TLS setup. ``pool_maxsize`` raises that limit. """
+
+    def __init__(self, *args, pool_maxsize=None, **kwargs):
+        super(PooledRequestsHttpConnection, self).__init__(*args, **kwargs)
+        if pool_maxsize:
+            adapter = HTTPAdapter(pool_maxsize=int(pool_maxsize))
+            self.session.mount('http://', adapter)
+            self.session.mount('https://', adapter)
 
 
 class ElasticSearchClient(Elasticsearch):
@@ -25,7 +41,8 @@ class ElasticSearchClient(Elasticsearch):
                                                   verify_certs=conf['verify_certs'],
                                                   ca_certs=conf['ca_certs'],
                                                   ssl_show_warn=conf['ssl_show_warn'],
-                                                  connection_class=RequestsHttpConnection,
+                                                  connection_class=PooledRequestsHttpConnection,
+                                                  pool_maxsize=conf.get('es_pool_maxsize'),
                                                   http_auth=conf['http_auth'],
                                                   headers=conf['headers'],
                                                   timeout=conf['es_conn_timeout'],

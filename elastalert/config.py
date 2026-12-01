@@ -99,6 +99,17 @@ def load_conf(args, defaults=None, overrides=None):
     except (KeyError, TypeError) as e:
         raise EAException('Invalid time format used: %s' % e)
 
+    # Optional tuning for large rule sets; absent or 0 keeps the default behaviour
+    for key, cast in (('silence_check_interval', float), ('writeback_batch_lines', int), ('es_pool_maxsize', int)):
+        if key not in conf or (key == 'silence_check_interval' and conf[key] == 'run_every'):
+            continue
+        try:
+            conf[key] = cast(conf[key])
+        except (TypeError, ValueError):
+            raise EAException('%s must be a number, got %r' % (key, conf[key]))
+        if conf[key] < 0:
+            raise EAException('%s must not be negative, got %r' % (key, conf[key]))
+
     # Initialise the rule loader and load each rule configuration
     rules_loader_class = loader_mapping.get(conf['rules_loader']) or get_module(conf['rules_loader'])
     rules_loader = rules_loader_class(conf)

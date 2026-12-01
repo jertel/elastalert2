@@ -416,7 +416,8 @@ test_build_es_conn_config_param += 'ca_certs, client_cert,client_key,es_url_pref
             'es_url_prefix': '',
             'es_conn_timeout': 20,
             'send_get_body_as': 'GET',
-            'ssl_show_warn': True
+            'ssl_show_warn': True,
+            'es_pool_maxsize': None
         }),
     ('localhost', 9200, 30, 'POST', False, 'user', 'pass', 'key', 'bearer', 'us-east-1', 'default',
      True, False, '/path/to/cacert.pem', '/path/to/client_cert.pem', '/path/to/client_key.key', 'elasticsearch',
@@ -440,7 +441,8 @@ test_build_es_conn_config_param += 'ca_certs, client_cert,client_key,es_url_pref
             'es_url_prefix': 'elasticsearch',
             'es_conn_timeout': 30,
             'send_get_body_as': 'POST',
-            'ssl_show_warn': False
+            'ssl_show_warn': False,
+            'es_pool_maxsize': None
         }),
 ])
 def test_build_es_conn_config(es_host, es_port, es_conn_timeout, es_send_get_body_as, ssl_show_warn, es_username,
@@ -516,7 +518,8 @@ def test_build_es_conn_config2():
         'es_url_prefix': '',
         'es_conn_timeout': 20,
         'send_get_body_as': 'GET',
-        'ssl_show_warn': True
+        'ssl_show_warn': True,
+        'es_pool_maxsize': None
     }
     actual = build_es_conn_config(conf)
     assert expected == actual
@@ -551,7 +554,8 @@ def test_build_es_conn_config_es_hosts_list():
         'es_url_prefix': '',
         'es_conn_timeout': 20,
         'send_get_body_as': 'GET',
-        'ssl_show_warn': True
+        'ssl_show_warn': True,
+        'es_pool_maxsize': None
     }
     actual = build_es_conn_config(conf)
     assert expected == actual
@@ -586,7 +590,8 @@ def test_build_es_conn_config_es_hosts_csv():
         'es_url_prefix': '',
         'es_conn_timeout': 20,
         'send_get_body_as': 'GET',
-        'ssl_show_warn': True
+        'ssl_show_warn': True,
+        'es_pool_maxsize': None
     }
     actual = build_es_conn_config(conf)
     assert expected == actual
@@ -607,6 +612,22 @@ def test_elasticsearch_client(es_host, es_port, es_bearer, es_api_key):
         conf['es_api_key'] = es_api_key
     acutual = elasticsearch_client(conf)
     assert None is not acutual
+
+
+@pytest.mark.parametrize('es_pool_maxsize, expected', [
+    (None, 10),
+    (64, 64),
+])
+@mock.patch.dict(os.environ, {'AWS_DEFAULT_REGION': ''})
+def test_elasticsearch_client_es_pool_maxsize(es_pool_maxsize, expected):
+    conf = {'es_host': 'localhost', 'es_port': 9200}
+    if es_pool_maxsize:
+        conf['es_pool_maxsize'] = es_pool_maxsize
+    client = elasticsearch_client(conf)
+
+    session = client.transport.get_connection().session
+    assert session.get_adapter('http://localhost:9200')._pool_maxsize == expected
+    assert session.get_adapter('https://localhost:9200')._pool_maxsize == expected
 
 
 def test_expand_string_into_dict():
