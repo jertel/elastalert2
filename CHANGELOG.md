@@ -8,6 +8,7 @@
 
 ## Other changes
 - [PagerDuty] Pinned requests-ntlm2 to 6.6.0 since 7.x has breaking changes - [#1783](https://github.com/jertel/elastalert2/pull/1783) - @jertel
+- [Spike] Fix `field_value` being ignored when the field is nested in the document - [#1785](https://github.com/jertel/elastalert2/pull/1785) - @GTosetti
 
 # 2.32.0
 
