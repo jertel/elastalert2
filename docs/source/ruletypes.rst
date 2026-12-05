@@ -58,6 +58,8 @@ Rule Configuration Cheat Sheet
 +--------------------------------------------------------------+           |
 | ``limit_execution`` (string, no default)                     |           |
 +--------------------------------------------------------------+           |
+| ``run_cron`` (string, no default)                            |           |
++--------------------------------------------------------------+           |
 | ``description`` (string, default empty string)               |           |
 +--------------------------------------------------------------+           |
 | ``kibana_url`` (string, default from es_host)                |           |
@@ -540,6 +542,16 @@ limit_execution
 For example, if you wish to activate the rule from monday to friday, between 10am to 6pm::
 
     limit_execution: "* 10-18 * * 1-5"
+
+run_cron
+^^^^^^^^
+
+``run_cron``: This option runs the rule on a cron schedule, evaluated in UTC, instead of every ``run_every``, similar to a Watcher cron trigger.
+Like ``run_every``, each run queries from the end of the previous run. This uses the standard five field cron format.
+
+For example, if you wish to run the rule from monday to friday at 9am::
+
+    run_cron: "0 9 * * 1-5"
 
 aggregate_by_match_time
 ^^^^^^^^^^^^^^^^^^^^^^^

@@ -8,6 +8,7 @@ import sys
 import jsonschema
 import yaml
 import yaml.scanner
+from croniter import croniter
 from elastalert.alerters.flashduty import FlashdutyAlerter
 from jinja2 import Environment
 from jinja2 import FileSystemLoader
@@ -360,6 +361,9 @@ class RulesLoader(object):
                 rule['opensearch_discover_to_timedelta'] = datetime.timedelta(**rule['opensearch_discover_to_timedelta'])
         except (KeyError, TypeError) as e:
             raise EAException('Invalid time format used: %s' % e)
+
+        if 'run_cron' in rule and not croniter.is_valid(rule['run_cron']):
+            raise EAException('Invalid run_cron expression: %s' % rule['run_cron'])
 
         # Must run before the defaults below copy the global max_query_size into the rule
         esql_limit = rule.get('max_query_size', conf.get('esql_limit'))

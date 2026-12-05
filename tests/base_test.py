@@ -91,6 +91,19 @@ def test_init_rule(ea):
     assert new_rule['run_every'] == datetime.timedelta(seconds=17)
 
 
+def test_init_rule_run_cron(ea):
+    ea.scheduler.reset_mock()
+    ea.init_rule(dict(ea.rules[0], run_cron='0 9 * * 1-5'), True)
+    trigger = ea.scheduler.add_job.call_args.args[1]
+    assert str(trigger) == 'cron[0 9 * * 1-5]'
+    # Unlike interval rules, the first run is not moved forward to start right away
+    ea.scheduler.add_job.return_value.modify.assert_not_called()
+
+    # Evaluated in UTC with Sunday as day 0: Friday 10:00 UTC (05:00 at UTC-5) next fires on Monday 09:00 UTC
+    now = datetime.datetime(2024, 1, 5, 5, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=-5)))
+    assert trigger.get_next_fire_time(None, now) == datetime.datetime(2024, 1, 8, 9, 0, tzinfo=datetime.UTC)
+
+
 def test_query(ea):
     ea.thread_data.current_es.search.return_value = {'hits': {'total': {'value':  0}, 'hits': []}}
     ea.run_query(ea.rules[0], START, END)
