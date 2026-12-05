@@ -9,6 +9,7 @@
 ## Other changes
 - [PagerDuty] Pinned requests-ntlm2 to 6.6.0 since 7.x has breaking changes - [#1783](https://github.com/jertel/elastalert2/pull/1783) - @jertel
 - [Spike] Fix `field_value` being ignored when the field is nested in the document - [#1785](https://github.com/jertel/elastalert2/pull/1785) - @GTosetti
+- [Alertmanager] Alerts no longer show as starting in the future when `alertmanager_resolve_time` is used; introduced `startsAt` property - [#1788](https://github.com/jertel/elastalert2/pull/1788) - @victorhaggqvist
 
 # 2.32.0
 
