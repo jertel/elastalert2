@@ -257,3 +257,42 @@ def test_config_loads_logging2(caplog):
     user, level, message = caplog.record_tuples[0]
     assert expected1 in message
     assert expected2 in message
+
+
+@pytest.mark.parametrize('key, value, expected', [
+    ('silence_check_interval', '30', 30.0),
+    ('silence_check_interval', 'run_every', 'run_every'),
+    ('writeback_batch_lines', 100, 100),
+    ('es_pool_maxsize', 64, 64),
+])
+def test_config_loads_tuning_options(key, value, expected):
+    dir_path = os.path.dirname(os.path.realpath(__file__))
+    test_args = mock.Mock()
+    test_args.config = dir_path + '/example.config.yaml'
+    test_args.rule = None
+    test_args.debug = False
+    test_args.es_debug_trace = None
+
+    conf = load_conf(test_args, overrides={key: value})
+
+    assert conf[key] == expected
+
+
+@pytest.mark.parametrize('key, value, expected', [
+    ('writeback_batch_lines', 'lots', 'writeback_batch_lines must be a number'),
+    ('writeback_batch_lines', -1, 'writeback_batch_lines must not be negative'),
+    ('silence_check_interval', 'lots', 'silence_check_interval must be a number'),
+    ('silence_check_interval', -1, 'silence_check_interval must not be negative'),
+])
+def test_config_loads_tuning_option_error(key, value, expected):
+    dir_path = os.path.dirname(os.path.realpath(__file__))
+    test_args = mock.Mock()
+    test_args.config = dir_path + '/example.config.yaml'
+    test_args.rule = None
+    test_args.debug = False
+    test_args.es_debug_trace = None
+
+    with pytest.raises(EAException) as ea:
+        load_conf(test_args, overrides={key: value})
+
+    assert expected in str(ea)

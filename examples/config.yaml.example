@@ -72,6 +72,16 @@ writeback_index: elastalert_status
 alert_time_limit:
   days: 2
 
+# Optional tuning for large rule sets. All three are off by default.
+# Idle connections each Elasticsearch client keeps per host (default 10).
+# Set to at least max_threads when max_threads is above 10.
+#es_pool_maxsize: 50
+# Seconds a silence lookup that found no silence is trusted,
+# or run_every to use each rule's own run_every
+#silence_check_interval: 60
+# Send the alert records of a rule run in bulk requests of up to this many records
+#writeback_batch_lines: 100
+
 # Optional timestamp format.
 # ElastAlert will print timestamps in alert messages and in log messages using this format.
 #custom_pretty_ts_format: '%Y-%m-%d %H:%M'

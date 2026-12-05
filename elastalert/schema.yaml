@@ -269,6 +269,10 @@ properties:
   realert: *timeframe
   realert_key: {type: string}
   exponential_realert: *timeframe
+  silence_check_interval:
+    anyOf:
+      - {type: number, minimum: 0}
+      - {enum: [run_every]}
 
   buffer_time: *timeframe
   query_delay: *timeframe

@@ -49,6 +49,11 @@ The environment variable ``ES_USE_SSL`` will override this field.
 
 ``es_conn_timeout``: Optional; sets timeout for connecting to and reading from ``es_host``; defaults to ``20``.
 
+``es_pool_maxsize``: Optional; the number of idle connections each Elasticsearch client keeps open per host. Without it the
+limit is 10: when more requests than that run at once, the extra connections are closed after use (logged as
+``Connection pool is full, discarding connection``) and later requests open new ones. Every rule shares one client for
+silences and alert records, so when ``max_threads`` is above 10, set this to at least ``max_threads``.
+
 ``rules_loader``: Optional; sets the loader class to be used by ElastAlert 2 to retrieve rules and hashes.
 Defaults to ``FileRulesLoader`` if not set.
 
@@ -75,6 +80,20 @@ using the size of ``max_query_size`` through the set amount of pages, when ``max
 ``max_scrolling_count``: The maximum amount of pages to scroll through. The default is ``990``, to avoid a stack overflow error due to Python's stack limit of 1000. For example, if this value is set to ``5`` and the ``max_query_size`` is set to ``10000`` then ``50000`` documents will be downloaded at most.
 
 ``max_threads``: The maximum number of concurrent threads available to process scheduled rules. Large numbers of long-running rules may require this value be increased, though this could overload the Elasticsearch cluster if too many complex queries are running concurrently. Default is 10.
+
+``silence_check_interval``: Optional; the number of seconds ElastAlert 2 trusts a lookup that found no silence for a
+rule or query key, or ``run_every`` to use each rule's own ``run_every``. Without it, every match of a rule with
+``realert: 0``, and the first match of each new query key, costs two searches of the silence index. With it, a silence
+created by another process, such as ``elastalert --silence``, can take up to this long, plus one run of the rule, to
+take effect; silences ElastAlert 2 writes itself take effect at once. A rule can set its own
+``silence_check_interval``. The default, ``0``, searches the silence index for every match.
+
+``writeback_batch_lines``: Optional; when set, the alert records written while a rule runs are sent to the writeback
+index in bulk requests of up to this many records, instead of one request per alert. All of a run's alert records are
+sent before the run is recorded as complete. A record the bulk request rejects is written again on its own, and if a
+bulk request gets no response, all of its records are written again one at a time, which can duplicate records that had
+already been stored. Aggregated alerts are always written one at a time. The default, ``0``, writes each alert record
+as it is created.
 
 ``scroll_keepalive``: The maximum time (formatted in `Time Units <https://www.elastic.co/guide/en/elasticsearch/reference/current/common-options.html#time-units>`_) the scrolling context should be kept alive. Avoid using high values as it abuses resources in Elasticsearch, but be mindful to allow sufficient time to finish processing all the results.
 

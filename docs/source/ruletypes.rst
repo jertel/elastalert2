@@ -108,6 +108,8 @@ Rule Configuration Cheat Sheet
 +--------------------------------------------------------------+           |
 | ``exponential_realert`` (time, no default)                   |           |
 +--------------------------------------------------------------+           |
+| ``silence_check_interval`` (number, default from config)     |           |
++--------------------------------------------------------------+           |
 | ``match_enhancements`` (list of strs, no default)            |           |
 +--------------------------------------------------------------+           |
 | ``jinja_filters`` (list of strs, no default)                 |           |
@@ -583,6 +585,15 @@ the value of ``exponential_realert`` is the maximum ``realert`` will increase to
 at 1:15, the next alert will not be until at least 1:35. If another alert fires between 1:35 and 2:15, ``realert`` will increase to the
 1 hour maximum. If more than 2 hours elapse before the next alert, ``realert`` will go back down. Note that alerts that are ignored (e.g.
 one that occurred at 1:05) would not change ``realert``. (Optional, time, no default)
+
+silence_check_interval
+^^^^^^^^^^^^^^^^^^^^^^
+
+``silence_check_interval``: This option allows the rule to override the ``silence_check_interval`` global setting
+defined in config.yaml. It is the number of seconds a lookup that found no silence is trusted, ``0`` to search the
+silence index for every match, or ``run_every`` to use the rule's ``run_every``. A silence added by another process,
+such as ``elastalert --silence``, can take up to this long, plus one run of the rule, to take effect for the rule.
+(Optional, number or ``run_every``, default from config.yaml)
 
 buffer_time
 ^^^^^^^^^^^
