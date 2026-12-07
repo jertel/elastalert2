@@ -22,6 +22,8 @@ import statsd
 import pytz
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.executors.pool import ThreadPoolExecutor
+from apscheduler.triggers.base import BaseTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from croniter import croniter
 from elasticsearch.exceptions import ConnectionError
 from elasticsearch.exceptions import ElasticsearchException
@@ -43,6 +45,23 @@ from elastalert.util import (add_keyword_postfix, cronite_datetime_to_timestamp,
                              parse_duration, pretty_ts, replace_dots_in_field_names, seconds, set_es_key,
                              should_scrolling_continue, total_seconds, ts_add, ts_now, ts_to_dt, unix_to_dt,
                              ts_utc_to_tz)
+
+
+class CroniterTrigger(BaseTrigger):
+    """ Fires on a cron expression evaluated in UTC. Uses croniter rather than APScheduler's CronTrigger, which
+    treats day of week 0 as Monday, so the syntax matches limit_execution and the aggregation schedule. """
+
+    def __init__(self, expr):
+        self.expr = expr
+
+    def get_next_fire_time(self, previous_fire_time, now):
+        # Missed runs are skipped, as with coalesce. Counting from the later of the two times means a time that has
+        # already fired is never returned again, even if the clock steps back.
+        base = max(previous_fire_time, now) if previous_fire_time else now
+        return croniter(self.expr, base.astimezone(pytz.utc)).get_next(datetime.datetime)
+
+    def __str__(self):
+        return 'cron[%s]' % self.expr
 
 
 class ElastAlerter(object):
@@ -1068,14 +1087,18 @@ class ElastAlerter(object):
                 continue
             new_rule[prop] = rule[prop]
 
-        job = self.scheduler.add_job(self.handle_rule_execution, 'interval',
+        if new_rule.get('run_cron'):
+            trigger = CroniterTrigger(new_rule['run_cron'])
+        else:
+            trigger = IntervalTrigger(seconds=new_rule['run_every'].total_seconds(), jitter=5)
+        job = self.scheduler.add_job(self.handle_rule_execution, trigger,
                                      args=[new_rule],
-                                     seconds=new_rule['run_every'].total_seconds(),
                                      id=new_rule['name'],
                                      name="Rule: %s" % (new_rule['name']),
-                                     max_instances=1,
-                                     jitter=5)
-        job.modify(next_run_time=datetime.datetime.now() + datetime.timedelta(seconds=random.randint(0, 15)))
+                                     max_instances=1)
+        # Cron rules wait for their first scheduled time, interval rules start right away
+        if not new_rule.get('run_cron'):
+            job.modify(next_run_time=datetime.datetime.now() + datetime.timedelta(seconds=random.randint(0, 15)))
 
         return new_rule
 
@@ -1274,7 +1297,11 @@ class ElastAlerter(object):
 
     def handle_rule_execution(self, rule):
         self.thread_data.alerts_sent = 0
-        next_run = datetime.datetime.now(tz=datetime.UTC) + rule['run_every']
+        now = datetime.datetime.now(tz=datetime.UTC)
+        if rule.get('run_cron'):
+            next_run = croniter(rule['run_cron'], now).get_next(datetime.datetime)
+        else:
+            next_run = now + rule['run_every']
         # Set endtime based on the rule's delay
         delay = rule.get('query_delay')
         if hasattr(self.args, 'end') and self.args.end:
@@ -1325,7 +1352,17 @@ class ElastAlerter(object):
 
             self.thread_data.alerts_sent = 0
 
-            if next_run < datetime.datetime.now(tz=datetime.UTC):
+            overran = next_run < datetime.datetime.now(tz=datetime.UTC)
+            if overran and rule.get('run_cron'):
+                # The scheduler skips a cron run that comes due while this one is still going
+                elastalert_logger.warning(
+                    "Querying from %s to %s ran past the next run_cron time, %s!" % (
+                        old_starttime,
+                        pretty_ts(endtime, rule.get('use_local_time'), self.pretty_ts_format),
+                        pretty_ts(next_run, rule.get('use_local_time'), self.pretty_ts_format)
+                    )
+                )
+            elif overran:
                 # We were processing for longer than our refresh interval
                 # This can happen if --start was specified with a large time period
                 # or if we are running too slow to process events in real time.
