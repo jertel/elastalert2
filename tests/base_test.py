@@ -2,14 +2,17 @@
 import copy
 import datetime
 import threading
+import time
 
 import elasticsearch
 from unittest import mock
 import pytest
+from apscheduler.triggers.interval import IntervalTrigger
 from elasticsearch.exceptions import ConnectionError
 from elasticsearch.exceptions import ElasticsearchException
 
 from elastalert.alerts import Alerter
+from elastalert.elastalert import CroniterTrigger
 from elastalert.enhancements import BaseEnhancement
 from elastalert.enhancements import DropMatchException
 from elastalert.enhancements import TimeEnhancement
@@ -102,6 +105,60 @@ def test_init_rule_run_cron(ea):
     # Evaluated in UTC with Sunday as day 0: Friday 10:00 UTC (05:00 at UTC-5) next fires on Monday 09:00 UTC
     now = datetime.datetime(2024, 1, 5, 5, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=-5)))
     assert trigger.get_next_fire_time(None, now) == datetime.datetime(2024, 1, 8, 9, 0, tzinfo=datetime.UTC)
+
+
+def test_init_rule_interval(ea):
+    ea.scheduler.reset_mock()
+    before = datetime.datetime.now()
+    ea.init_rule(copy.copy(ea.rules[0]), True)
+    trigger = ea.scheduler.add_job.call_args.args[1]
+    assert isinstance(trigger, IntervalTrigger)
+    assert trigger.interval == datetime.timedelta(seconds=15)
+    assert trigger.jitter == 5
+    # The first run is moved forward to within 15 seconds
+    next_run_time = ea.scheduler.add_job.return_value.modify.call_args.kwargs['next_run_time']
+    assert before <= next_run_time <= datetime.datetime.now() + datetime.timedelta(seconds=15)
+
+
+def test_croniter_trigger_previous_fire_time():
+    trigger = CroniterTrigger('0 9 * * *')
+    fired = datetime.datetime(2024, 1, 8, 9, 0, tzinfo=datetime.UTC)
+    next_day = datetime.datetime(2024, 1, 9, 9, 0, tzinfo=datetime.UTC)
+    assert trigger.get_next_fire_time(fired, fired + datetime.timedelta(milliseconds=5)) == next_day
+    # Missed runs are skipped: two days late, the next run is the one after now
+    assert trigger.get_next_fire_time(fired, datetime.datetime(2024, 1, 10, 12, 0, tzinfo=datetime.UTC)) == \
+        datetime.datetime(2024, 1, 11, 9, 0, tzinfo=datetime.UTC)
+    # If the clock steps back to before the last run, that run does not fire again
+    assert trigger.get_next_fire_time(fired, fired - datetime.timedelta(seconds=1)) == next_day
+
+
+def test_handle_rule_execution_run_cron_no_run_every_warning(ea, caplog):
+    # With a run_every of 0, every interval run takes longer than run_every
+    ea.rules[0]['run_every'] = datetime.timedelta(0)
+    ea.rules[0]['original_starttime'] = ts_now()
+    with mock.patch.object(ea, 'run_rule', side_effect=lambda *args: time.sleep(0.001) or 0):
+        ea.handle_rule_execution(ea.rules[0])
+        assert 'took longer than' in caplog.text
+        caplog.clear()
+
+        # A cron rule is compared with its next run_cron time instead
+        ea.rules[0]['run_cron'] = '0 9 * * *'
+        ea.handle_rule_execution(ea.rules[0])
+        assert 'took longer than' not in caplog.text
+        assert 'ran past' not in caplog.text
+
+
+def test_handle_rule_execution_run_cron_overran(ea, caplog):
+    ea.rules[0]['run_cron'] = '0 9 * * *'
+    ea.rules[0]['original_starttime'] = ts_now()
+    with mock.patch.object(ea, 'run_rule', return_value=0), \
+            mock.patch('elastalert.elastalert.croniter') as mock_croniter:
+        # The next run_cron time is already past when the run ends
+        mock_croniter.return_value.get_next.return_value = datetime.datetime.now(tz=datetime.UTC)
+        ea.handle_rule_execution(ea.rules[0])
+    assert mock_croniter.call_args.args[0] == '0 9 * * *'
+    assert 'ran past the next run_cron time' in caplog.text
+    assert 'took longer than' not in caplog.text
 
 
 def test_query(ea):

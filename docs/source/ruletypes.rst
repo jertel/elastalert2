@@ -547,9 +547,15 @@ run_cron
 ^^^^^^^^
 
 ``run_cron``: This option runs the rule on a cron schedule, evaluated in UTC, instead of every ``run_every``, similar to a Watcher cron trigger.
-Like ``run_every``, each run queries from the end of the previous run. This uses the standard five field cron format.
+Like ``run_every``, each run queries from the end of the previous run. A run that comes due while the previous run is still going is skipped.
 
-For example, if you wish to run the rule from monday to friday at 9am::
+The expression has exactly five fields: minute, hour, day of month, month and day of week, where Sunday is 0. Names such as ``mon-fri``
+and the keywords ``@hourly``, ``@daily``, ``@weekly``, ``@monthly`` and ``@yearly`` also work. A seconds field is not accepted, so
+Watcher's Quartz form, such as ``0 0 9 ? * MON-FRI``, needs to be written as ``0 9 * * 1-5``.
+
+A rule that sets ``run_cron`` cannot also set ``limit_execution`` or its own ``run_every``. Such a rule is rejected when it loads.
+
+For example, if you wish to run the rule from monday to friday at 9am UTC::
 
     run_cron: "0 9 * * 1-5"
 

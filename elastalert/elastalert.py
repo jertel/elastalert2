@@ -55,7 +55,10 @@ class CroniterTrigger(BaseTrigger):
         self.expr = expr
 
     def get_next_fire_time(self, previous_fire_time, now):
-        return croniter(self.expr, now.astimezone(pytz.utc)).get_next(datetime.datetime)
+        # Missed runs are skipped, as with coalesce. Counting from the later of the two times means a time that has
+        # already fired is never returned again, even if the clock steps back.
+        base = max(previous_fire_time, now) if previous_fire_time else now
+        return croniter(self.expr, base.astimezone(pytz.utc)).get_next(datetime.datetime)
 
     def __str__(self):
         return 'cron[%s]' % self.expr
@@ -1294,7 +1297,11 @@ class ElastAlerter(object):
 
     def handle_rule_execution(self, rule):
         self.thread_data.alerts_sent = 0
-        next_run = datetime.datetime.now(tz=datetime.UTC) + rule['run_every']
+        now = datetime.datetime.now(tz=datetime.UTC)
+        if rule.get('run_cron'):
+            next_run = croniter(rule['run_cron'], now).get_next(datetime.datetime)
+        else:
+            next_run = now + rule['run_every']
         # Set endtime based on the rule's delay
         delay = rule.get('query_delay')
         if hasattr(self.args, 'end') and self.args.end:
@@ -1345,7 +1352,17 @@ class ElastAlerter(object):
 
             self.thread_data.alerts_sent = 0
 
-            if next_run < datetime.datetime.now(tz=datetime.UTC):
+            overran = next_run < datetime.datetime.now(tz=datetime.UTC)
+            if overran and rule.get('run_cron'):
+                # The scheduler skips a cron run that comes due while this one is still going
+                elastalert_logger.warning(
+                    "Querying from %s to %s ran past the next run_cron time, %s!" % (
+                        old_starttime,
+                        pretty_ts(endtime, rule.get('use_local_time'), self.pretty_ts_format),
+                        pretty_ts(next_run, rule.get('use_local_time'), self.pretty_ts_format)
+                    )
+                )
+            elif overran:
                 # We were processing for longer than our refresh interval
                 # This can happen if --start was specified with a large time period
                 # or if we are running too slow to process events in real time.

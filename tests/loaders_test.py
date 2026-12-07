@@ -3,6 +3,7 @@ from base64 import b64encode
 import copy
 import datetime
 import os
+import re
 
 from unittest import mock
 import pytest
@@ -769,12 +770,27 @@ def test_load_options_esql_limit(rule_limit, conf_limit, expected):
     assert test_rule_copy['filter'] == [{'esql': expected}, {'term': {'key': 'value'}}]
 
 
-def test_load_options_run_cron():
+@pytest.mark.parametrize('run_cron', ['0 9 * * 1-5', '0 9 * * mon-fri', '@daily'])
+def test_load_options_run_cron(run_cron):
     rules_loader = FileRulesLoader(test_config)
-    test_rule_copy = dict(copy.deepcopy(test_rule), run_cron='0 9 * * 1-5')
+    test_rule_copy = dict(copy.deepcopy(test_rule), run_cron=run_cron)
     rules_loader.load_options(test_rule_copy, test_config, 'filename.yaml')
-    assert test_rule_copy['run_cron'] == '0 9 * * 1-5'
+    assert test_rule_copy['run_cron'] == run_cron
 
-    test_rule_copy = dict(copy.deepcopy(test_rule), run_cron='not a cron')
-    with pytest.raises(EAException, match='Invalid run_cron expression: not a cron'):
+
+@pytest.mark.parametrize('options, error', [
+    ({'run_cron': 'not a cron'}, 'Invalid run_cron expression: not a cron (expected five fields'),
+    ({'run_cron': ''}, 'Invalid run_cron expression:  (expected five fields'),
+    # croniter would read a sixth field as seconds, placed last
+    ({'run_cron': '*/5 * * * * *'}, 'Invalid run_cron expression: */5 * * * * * (expected five fields'),
+    ({'run_cron': '0 0 9 ? * MON-FRI'}, 'Invalid run_cron expression: 0 0 9 ? * MON-FRI (expected five fields'),
+    ({'run_cron': '0 9 * * 1-5', 'limit_execution': '* 10-18 * * 1-5'},
+     'run_cron cannot be used with limit_execution in the same rule'),
+    ({'run_cron': '0 9 * * 1-5', 'run_every': {'minutes': 5}},
+     'run_cron cannot be used with run_every in the same rule'),
+])
+def test_load_options_run_cron_rejected(options, error):
+    rules_loader = FileRulesLoader(test_config)
+    test_rule_copy = dict(copy.deepcopy(test_rule), **options)
+    with pytest.raises(EAException, match=re.escape(error)):
         rules_loader.load_options(test_rule_copy, test_config, 'filename.yaml')
