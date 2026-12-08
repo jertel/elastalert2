@@ -155,6 +155,33 @@ def test_notifly_alert_acknowledged():
     mock_post_request.assert_called_once()
 
 
+def test_notifly_alert_several_matches_one_trigger():
+    rule = {
+        'name': 'Test Notifly Rule',
+        'type': 'any',
+        'notifly_api_key': 'xxxxx',
+        'notifly_workflow': 'elastalert',
+        'notifly_subscriber_id': 'oncall',
+        'alert': []
+    }
+    rules_loader = FileRulesLoader({})
+    rules_loader.load_modules(rule)
+    alert = NotiflyAlerter(rule)
+    matches = [
+        {'@timestamp': '2021-01-01T00:00:00', 'somefield': 'first'},
+        {'@timestamp': '2021-01-01T00:00:01', 'somefield': 'second'},
+        {'@timestamp': '2021-01-01T00:00:02', 'somefield': 'third'}
+    ]
+    with mock.patch('requests.post') as mock_post_request:
+        alert.alert(matches)
+
+    mock_post_request.assert_called_once()
+    body = json.loads(mock_post_request.call_args_list[0][1]['data'])['payload']['body']
+    assert 'somefield: first' in body
+    assert 'somefield: second' in body
+    assert 'somefield: third' in body
+
+
 def test_notifly_alert_response_not_json():
     rule = {
         'name': 'Test Notifly Rule',
