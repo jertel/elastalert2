@@ -221,6 +221,48 @@ def test_notifly_alert_request_error():
     assert 'Error posting to Notifly: boom' in str(ea.value)
 
 
+def test_notifly_alert_request_error_details():
+    rule = {
+        'name': 'Test Notifly Rule',
+        'type': 'any',
+        'notifly_api_key': 'xxxxx',
+        'notifly_workflow': 'elastalert',
+        'notifly_subscriber_id': 'oncall',
+        'alert': []
+    }
+    rules_loader = FileRulesLoader({})
+    rules_loader.load_modules(rule)
+    alert = NotiflyAlerter(rule)
+    with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.raise_for_status.side_effect = RequestException(
+            '422 Client Error', response=mock.Mock(text='{"error": "workflow_not_found"}'))
+        with pytest.raises(EAException) as ea:
+            alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
+
+    assert 'Error posting to Notifly: 422 Client Error' in str(ea.value)
+    assert 'workflow_not_found' in str(ea.value)
+
+
+@pytest.mark.parametrize('body', [[], None, {'data': None}, {'data': []}, {}])
+def test_notifly_alert_response_unexpected_json(body):
+    rule = {
+        'name': 'Test Notifly Rule',
+        'type': 'any',
+        'notifly_api_key': 'xxxxx',
+        'notifly_workflow': 'elastalert',
+        'notifly_subscriber_id': 'oncall',
+        'alert': []
+    }
+    rules_loader = FileRulesLoader({})
+    rules_loader.load_modules(rule)
+    alert = NotiflyAlerter(rule)
+    with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.json.return_value = body
+        alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
+
+    mock_post_request.assert_called_once()
+
+
 def test_notifly_required_options():
     rule = {
         'name': 'Test Notifly Rule',

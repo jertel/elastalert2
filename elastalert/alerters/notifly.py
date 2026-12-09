@@ -52,15 +52,16 @@ class NotiflyAlerter(Alerter):
             warnings.resetwarnings()
             response.raise_for_status()
         except RequestException as e:
-            raise EAException("Error posting to Notifly: %s" % e)
+            raise EAException("Error posting to Notifly: %s. Details: %s" % (e, "" if e.response is None else e.response.text))
 
         # Notifly answers 201 when it understood the request, also when it queued nothing (workflow off,
         # no steps, unknown tenant). The body then says acknowledged false and why.
         try:
-            result = response.json().get('data', {})
+            body = response.json()
         except ValueError:
-            result = {}
-        if result.get('acknowledged') is False:
+            body = None
+        result = body.get('data') if isinstance(body, dict) else None
+        if isinstance(result, dict) and result.get('acknowledged') is False:
             reason = result.get('error', '')
             if isinstance(reason, list):
                 reason = ', '.join(str(r) for r in reason)
