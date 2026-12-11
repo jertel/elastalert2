@@ -1,5 +1,4 @@
 import json
-import warnings
 
 import requests
 from elastalert.alerts import Alerter, DateTimeEncoder
@@ -49,7 +48,6 @@ class NotiflyAlerter(Alerter):
                 proxies=proxies,
                 timeout=self.notifly_timeout
             )
-            warnings.resetwarnings()
             response.raise_for_status()
         except RequestException as e:
             raise EAException("Error posting to Notifly: %s. Details: %s" % (e, "" if e.response is None else e.response.text))
