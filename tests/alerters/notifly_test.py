@@ -10,6 +10,8 @@ from elastalert.alerters.notifly import NotiflyAlerter
 from elastalert.loaders import FileRulesLoader
 from elastalert.util import EAException
 
+ACKNOWLEDGED = {'data': {'acknowledged': True, 'status': 'processed', 'transactionId': 'abc'}}
+
 
 def test_notifly_alert(caplog):
     caplog.set_level(logging.INFO)
@@ -29,6 +31,7 @@ def test_notifly_alert(caplog):
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.json.return_value = ACKNOWLEDGED
         alert.alert([match])
 
     expected_data = {
@@ -77,6 +80,7 @@ def test_notifly_alert_subject_and_options():
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.json.return_value = ACKNOWLEDGED
         alert.alert([match])
 
     mock_post_request.assert_called_once_with(
@@ -106,6 +110,7 @@ def test_notifly_alert_title_override():
     rules_loader.load_modules(rule)
     alert = NotiflyAlerter(rule)
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.json.return_value = ACKNOWLEDGED
         alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
 
     payload = json.loads(mock_post_request.call_args_list[0][1]['data'])['payload']
@@ -173,6 +178,7 @@ def test_notifly_alert_several_matches_one_trigger():
         {'@timestamp': '2021-01-01T00:00:02', 'somefield': 'third'}
     ]
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.json.return_value = ACKNOWLEDGED
         alert.alert(matches)
 
     mock_post_request.assert_called_once()
@@ -195,10 +201,83 @@ def test_notifly_alert_response_not_json():
     rules_loader.load_modules(rule)
     alert = NotiflyAlerter(rule)
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 201
+        mock_post_request.return_value.text = '<html>Bad gateway page from a proxy</html>'
         mock_post_request.return_value.json.side_effect = ValueError('not json')
-        alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
+        with pytest.raises(EAException) as ea:
+            alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
 
-    mock_post_request.assert_called_once()
+    assert 'Notifly did not confirm the trigger (HTTP 201)' in str(ea.value)
+    assert '<html>Bad gateway page from a proxy</html>' in str(ea.value)
+
+
+def test_notifly_alert_response_body_truncated():
+    rule = {
+        'name': 'Test Notifly Rule',
+        'type': 'any',
+        'notifly_api_key': 'xxxxx',
+        'notifly_workflow': 'elastalert',
+        'notifly_subscriber_id': 'oncall',
+        'alert': []
+    }
+    rules_loader = FileRulesLoader({})
+    rules_loader.load_modules(rule)
+    alert = NotiflyAlerter(rule)
+    with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.text = 'a' * 200 + 'b' * 50
+        mock_post_request.return_value.json.side_effect = ValueError('not json')
+        with pytest.raises(EAException) as ea:
+            alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
+
+    assert 'a' * 200 in str(ea.value)
+    assert 'b' not in str(ea.value)
+
+
+def test_notifly_alert_not_confirmed_no_acknowledged():
+    rule = {
+        'name': 'Test Notifly Rule',
+        'type': 'any',
+        'notifly_api_key': 'xxxxx',
+        'notifly_workflow': 'elastalert',
+        'notifly_subscriber_id': 'oncall',
+        'alert': []
+    }
+    rules_loader = FileRulesLoader({})
+    rules_loader.load_modules(rule)
+    alert = NotiflyAlerter(rule)
+    with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 201
+        mock_post_request.return_value.text = '{"data": {"status": "processed"}}'
+        mock_post_request.return_value.json.return_value = {'data': {'status': 'processed'}}
+        with pytest.raises(EAException) as ea:
+            alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
+
+    assert 'Notifly did not confirm the trigger (HTTP 201)' in str(ea.value)
+    assert '{"data": {"status": "processed"}}' in str(ea.value)
+
+
+@pytest.mark.parametrize('body', [[], None, {'data': None}, {'data': []}, {}, {'data': {'acknowledged': 'true'}}])
+def test_notifly_alert_response_unexpected_json(body):
+    rule = {
+        'name': 'Test Notifly Rule',
+        'type': 'any',
+        'notifly_api_key': 'xxxxx',
+        'notifly_workflow': 'elastalert',
+        'notifly_subscriber_id': 'oncall',
+        'alert': []
+    }
+    rules_loader = FileRulesLoader({})
+    rules_loader.load_modules(rule)
+    alert = NotiflyAlerter(rule)
+    with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 201
+        mock_post_request.return_value.text = json.dumps(body)
+        mock_post_request.return_value.json.return_value = body
+        with pytest.raises(EAException) as ea:
+            alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
+
+    assert 'Notifly did not confirm the trigger (HTTP 201)' in str(ea.value)
 
 
 def test_notifly_alert_request_error():
@@ -241,26 +320,6 @@ def test_notifly_alert_request_error_details():
 
     assert 'Error posting to Notifly: 422 Client Error' in str(ea.value)
     assert 'workflow_not_found' in str(ea.value)
-
-
-@pytest.mark.parametrize('body', [[], None, {'data': None}, {'data': []}, {}])
-def test_notifly_alert_response_unexpected_json(body):
-    rule = {
-        'name': 'Test Notifly Rule',
-        'type': 'any',
-        'notifly_api_key': 'xxxxx',
-        'notifly_workflow': 'elastalert',
-        'notifly_subscriber_id': 'oncall',
-        'alert': []
-    }
-    rules_loader = FileRulesLoader({})
-    rules_loader.load_modules(rule)
-    alert = NotiflyAlerter(rule)
-    with mock.patch('requests.post') as mock_post_request:
-        mock_post_request.return_value.json.return_value = body
-        alert.alert([{'@timestamp': '2021-01-01T00:00:00'}])
-
-    mock_post_request.assert_called_once()
 
 
 def test_notifly_required_options():

@@ -1767,7 +1767,7 @@ Optional:
 
 ``notifly_timeout``: Timeout in seconds for the request to Notifly. Defaults to ``10``.
 
-Notifly answers ``201`` when it understood the request, also when it queued nothing, for example when the workflow is switched off or has no steps. ElastAlert 2 reads the ``acknowledged`` field of the response and raises an error, with the reason Notifly gives, when it is ``false``.
+Notifly answers ``201`` when it understood the request, also when it queued nothing, for example when the workflow is switched off or has no steps. ElastAlert 2 counts the alert as sent only when the response has ``acknowledged`` set to ``true``. Otherwise it raises an error: with the reason Notifly gives when ``acknowledged`` is ``false``, or with the start of the response body when the response is not the expected JSON.
 
 One trigger is sent per alert. When an alert holds several matches, for example with ``aggregation``, they are all in ``payload.body`` of that one trigger.
 

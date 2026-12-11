@@ -55,18 +55,21 @@ class NotiflyAlerter(Alerter):
             raise EAException("Error posting to Notifly: %s. Details: %s" % (e, "" if e.response is None else e.response.text))
 
         # Notifly answers 201 when it understood the request, also when it queued nothing (workflow off,
-        # no steps, unknown tenant). The body then says acknowledged false and why.
+        # no steps, unknown tenant). Only data.acknowledged true means the trigger was queued.
         try:
             body = response.json()
         except ValueError:
             body = None
         result = body.get('data') if isinstance(body, dict) else None
-        if isinstance(result, dict) and result.get('acknowledged') is False:
-            reason = result.get('error', '')
-            if isinstance(reason, list):
-                reason = ', '.join(str(r) for r in reason)
-            details = ' '.join(str(part) for part in (result.get('status'), reason) if part)
-            raise EAException("Notifly did not accept the trigger: %s" % details)
+        if not isinstance(result, dict) or result.get('acknowledged') is not True:
+            if isinstance(result, dict) and result.get('acknowledged') is False:
+                reason = result.get('error', '')
+                if isinstance(reason, list):
+                    reason = ', '.join(str(r) for r in reason)
+                details = ' '.join(str(part) for part in (result.get('status'), reason) if part)
+                raise EAException("Notifly did not accept the trigger: %s" % details)
+            raise EAException("Notifly did not confirm the trigger (HTTP %s). Details: %s"
+                              % (response.status_code, response.text[:200]))
 
         elastalert_logger.info("Alert sent to Notifly workflow %s" % self.notifly_workflow)
 
