@@ -729,6 +729,16 @@ properties:
   ms_power_automate_opensearch_discover_color: {type: string, enum: ['default', 'positive', 'destructive']}
   ms_power_automate_teams_card_width_full: {type: boolean}
 
+  ### Notifly
+  notifly_api_key: {type: string}
+  notifly_workflow: {type: string}
+  notifly_subscriber_id: {type: string}
+  notifly_api_url: {type: string}
+  notifly_title: {type: string}
+  notifly_payload: {type: object}
+  notifly_proxy: {type: string}
+  notifly_timeout: {type: integer}
+
   ### Opsgenie
   opsgenie_account: {type: string}
   opsgenie_addr: {type: string}
