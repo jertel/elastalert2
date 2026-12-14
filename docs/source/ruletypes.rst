@@ -590,10 +590,10 @@ silence_check_interval
 ^^^^^^^^^^^^^^^^^^^^^^
 
 ``silence_check_interval``: This option allows the rule to override the ``silence_check_interval`` global setting
-defined in config.yaml. It is the number of seconds a lookup that found no silence is trusted, ``0`` to search the
-silence index for every match, or ``run_every`` to use the rule's ``run_every``. A silence added by another process,
-such as ``elastalert --silence``, can take up to this long, plus one run of the rule, to take effect for the rule.
-(Optional, number or ``run_every``, default from config.yaml)
+defined in config.yaml. It is the number of seconds a lookup that found no silence is trusted, at most ``31536000``
+(one year), ``0`` to search the silence index for every match, or ``run_every`` to use the rule's ``run_every``. A
+silence added by another process, such as ``elastalert --silence``, can take up to this long, plus one run of the rule,
+to take effect for the rule. (Optional, number or ``run_every``, default from config.yaml)
 
 buffer_time
 ^^^^^^^^^^^

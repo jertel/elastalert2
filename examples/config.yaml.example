@@ -72,14 +72,18 @@ writeback_index: elastalert_status
 alert_time_limit:
   days: 2
 
-# Optional tuning for large rule sets. All three are off by default.
-# Idle connections each Elasticsearch client keeps per host (default 10).
+# Optional tuning for large rule sets. Leave them out to keep the default behaviour.
+# Idle connections each Elasticsearch client keeps per host (default 10, at most 1000).
 # Set to at least max_threads when max_threads is above 10.
 #es_pool_maxsize: 50
 # Seconds a silence lookup that found no silence is trusted,
-# or run_every to use each rule's own run_every
+# or run_every to use each rule's own run_every (default 0: always search)
 #silence_check_interval: 60
+# Most silence lookups remembered for silence_check_interval (default 100000):
+# one per rule, plus one per query_key value each rule sees in that time
+#silence_check_cache_size: 100000
 # Send the alert records of a rule run in bulk requests of up to this many records
+# (at most 1000; 100 to 500 is recommended)
 #writeback_batch_lines: 100
 
 # Optional timestamp format.

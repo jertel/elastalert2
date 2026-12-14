@@ -1596,18 +1596,54 @@ def test_silence_check_interval_does_not_hide_new_silence(ea):
     assert ea.is_silenced('anytest')
 
 
-def test_silence_check_interval_forgets_all_keys_at_the_cap(ea):
+def test_silence_check_cache_keeps_its_keys_when_full(ea, caplog):
     ea.silence_check_interval = 60
-    with mock.patch('elastalert.elastalert.MAX_NOT_SILENCED_ENTRIES', 2):
-        assert not ea.is_silenced('anytest.a')
-        assert not ea.is_silenced('anytest.b')
-        assert set(ea.no_silence_found_at) == {'anytest.a', 'anytest.b'}
-        # At the cap, the remembered keys are dropped before the new one is added
-        assert not ea.is_silenced('anytest.c')
-        assert set(ea.no_silence_found_at) == {'anytest.c'}
-        # A dropped key is searched again
-        assert not ea.is_silenced('anytest.a')
+    ea.silence_check_cache_size = 2
+    assert not ea.is_silenced('anytest.a')
+    assert not ea.is_silenced('anytest.b')
+    assert list(ea.no_silence_found_at) == ['anytest.a', 'anytest.b']
+
+    # Full with lookups still within the interval: a new key is not remembered, and is searched every time
+    assert not ea.is_silenced('anytest.c')
+    assert not ea.is_silenced('anytest.c')
+    assert list(ea.no_silence_found_at) == ['anytest.a', 'anytest.b']
     assert ea.writeback_es.search.call_count == 4
+    # The remembered keys are not searched again
+    assert not ea.is_silenced('anytest.a')
+    assert not ea.is_silenced('anytest.b')
+    assert ea.writeback_es.search.call_count == 4
+
+    warnings = [r.getMessage() for r in caplog.records if 'silence_check_cache_size' in r.getMessage()]
+    assert len(warnings) == 1
+    assert 'silence_check_cache_size (2) reached' in warnings[0]
+
+
+def test_silence_check_cache_drops_expired_lookups_first(ea):
+    ea.silence_check_interval = 60
+    ea.silence_check_cache_size = 2
+    now = ts_now()
+    with mock.patch('elastalert.elastalert.ts_now', return_value=now):
+        assert not ea.is_silenced('anytest.a')
+    with mock.patch('elastalert.elastalert.ts_now', return_value=now + datetime.timedelta(seconds=30)):
+        assert not ea.is_silenced('anytest.b')
+    # a has expired by now, b has not: a makes room for c
+    with mock.patch('elastalert.elastalert.ts_now', return_value=now + datetime.timedelta(seconds=61)):
+        assert not ea.is_silenced('anytest.c')
+    assert list(ea.no_silence_found_at) == ['anytest.b', 'anytest.c']
+
+
+def test_silence_check_cache_moves_a_new_lookup_to_the_end(ea):
+    ea.silence_check_interval = 60
+    rule = dict(ea.rules[0], silence_check_interval=10)
+    now = ts_now()
+    with mock.patch('elastalert.elastalert.ts_now', return_value=now):
+        assert not ea.is_silenced('anytest.a', rule=rule)
+        assert not ea.is_silenced('anytest.b')
+    # Expired for the rule with the shorter interval: searched again, and now the newest entry
+    with mock.patch('elastalert.elastalert.ts_now', return_value=now + datetime.timedelta(seconds=11)):
+        assert not ea.is_silenced('anytest.a', rule=rule)
+    assert ea.writeback_es.search.call_count == 3
+    assert list(ea.no_silence_found_at) == ['anytest.b', 'anytest.a']
 
 
 @pytest.mark.parametrize('set_in', ['config', 'rule'])
@@ -1676,18 +1712,27 @@ def test_silence_check_interval_applies_each_rules_own_interval(ea):
     assert ea.writeback_es.search.call_count == 2
 
 
-def fake_streaming_bulk(sent, rejected=()):
-    """ Stand-in for elasticsearch.helpers.streaming_bulk that rejects the given positions """
+def fake_streaming_bulk(sent, rejected=(), raises=None):
+    """ Stand-in for elasticsearch.helpers.streaming_bulk that rejects the given positions, or raises after
+    reading the actions """
     def bulk(client, actions, **kwargs):
         actions = list(actions)
         sent.append(actions)
-        return [(i not in rejected, {'index': {'status': 429 if i in rejected else 201}})
-                for i in range(len(actions))]
+        if raises:
+            raise raises
+        return [(False, {'index': {'_id': action['_id'], 'status': 429,
+                                   'error': {'type': 'es_rejected_execution_exception'}}}) if i in rejected
+                else (True, {'index': {'_id': action['_id'], 'status': 201}})
+                for i, action in enumerate(actions)]
     return bulk
 
 
 def alert_records_indexed(ea):
     return [c[1]['body'] for c in ea.writeback_es.index.call_args_list if 'alert_sent' in c[1]['body']]
+
+
+def alert_record_ids_indexed(ea):
+    return [c[1].get('id') for c in ea.writeback_es.index.call_args_list if 'alert_sent' in c[1]['body']]
 
 
 def test_writeback_batch_lines_sends_alert_records_in_bulk(ea):
@@ -1704,6 +1749,8 @@ def test_writeback_batch_lines_sends_alert_records_in_bulk(ea):
     assert ea.rules[0]['alert'][0].alert.call_count == 5
     assert [len(actions) for actions in sent] == [5]
     assert all(action['_index'] == 'wb' and action['_source']['rule_name'] == 'anytest' for action in sent[0])
+    # Each record has its own _id, chosen when it was queued
+    assert len({action['_id'] for action in sent[0]}) == 5
     assert alert_records_indexed(ea) == []
     # The status record that marks the run as done is written after the alert records
     assert [name for name, args, kwargs in calls.mock_calls] == ['bulk', 'index']
@@ -1722,7 +1769,7 @@ def test_writeback_batch_lines_flushes_when_full(ea):
     assert [len(actions) for actions in sent] == [2, 2, 1]
 
 
-def test_writeback_batch_retries_only_rejected_records(ea):
+def test_writeback_batch_retries_only_rejected_records(ea, caplog):
     ea.writeback_batch_lines = 100
     ea.rules[0]['type'].matches = [{'@timestamp': END, 'n': n} for n in range(4)]
     sent = []
@@ -1731,16 +1778,81 @@ def test_writeback_batch_retries_only_rejected_records(ea):
         ea.run_rule(ea.rules[0], END, START)
 
     assert [body['match_body']['n'] for body in alert_records_indexed(ea)] == [1]
+    # Written again with the _id it had in the bulk request
+    assert alert_record_ids_indexed(ea) == [sent[0][1]['_id']]
+    warning = [r.getMessage() for r in caplog.records if 'not written in bulk' in r.getMessage()]
+    assert warning == ["1 of 4 alert records were not written in bulk, writing them one by one; "
+                       "first error: 429 {'type': 'es_rejected_execution_exception'}"]
 
 
-def test_writeback_batch_indexes_one_by_one_when_bulk_fails(ea):
+def test_writeback_batch_indexes_one_by_one_when_bulk_fails(ea, caplog):
     ea.writeback_batch_lines = 100
     ea.rules[0]['type'].matches = [{'@timestamp': END, 'n': n} for n in range(3)]
+    sent = []
     with mock.patch('elastalert.elastalert.elasticsearch_client'), \
-            mock.patch('elastalert.elastalert.streaming_bulk', side_effect=ValueError('boom')):
+            mock.patch('elastalert.elastalert.streaming_bulk',
+                       side_effect=fake_streaming_bulk(sent, raises=ValueError('boom'))):
         ea.run_rule(ea.rules[0], END, START)
 
     assert [body['match_body']['n'] for body in alert_records_indexed(ea)] == [0, 1, 2]
+    # The bulk request may have been stored without a response: the same _ids replace those records
+    assert alert_record_ids_indexed(ea) == [action['_id'] for action in sent[0]]
+    warning = [r.getMessage() for r in caplog.records if 'not written in bulk' in r.getMessage()]
+    assert warning == ['3 of 3 alert records were not written in bulk, writing them one by one; '
+                       'first error: ValueError: boom']
+
+
+def test_writeback_batch_rewrites_only_records_without_a_result(ea, caplog):
+    # streaming_bulk can raise after yielding results, e.g. when a later chunk cannot be serialized
+    ea.writeback_batch_lines = 100
+    ea.rules[0]['type'].matches = [{'@timestamp': END, 'n': n} for n in range(3)]
+    sent = []
+
+    def bulk(client, actions, **kwargs):
+        actions = list(actions)
+        sent.append(actions)
+        yield True, {'index': {'_id': actions[0]['_id'], 'status': 201}}
+        raise elasticsearch.exceptions.SerializationError('bad value')
+
+    with mock.patch('elastalert.elastalert.elasticsearch_client'), \
+            mock.patch('elastalert.elastalert.streaming_bulk', side_effect=bulk):
+        ea.run_rule(ea.rules[0], END, START)
+
+    assert [body['match_body']['n'] for body in alert_records_indexed(ea)] == [1, 2]
+    assert alert_record_ids_indexed(ea) == [action['_id'] for action in sent[0][1:]]
+    warning = [r.getMessage() for r in caplog.records if 'not written in bulk' in r.getMessage()]
+    assert warning == ['2 of 3 alert records were not written in bulk, writing them one by one; '
+                       'first error: SerializationError: bad value']
+
+
+def test_writeback_batch_is_sent_when_the_run_fails(ea):
+    # Records queued before an unexpected error are still written, and the thread is left without a batch
+    ea.writeback_batch_lines = 100
+    sent = []
+
+    def failing_run(rule, endtime, starttime=None):
+        ea.writeback('elastalert', {'rule_name': 'anytest', 'alert_sent': True}, rule)
+        raise ValueError('rule failed')
+
+    with mock.patch.object(ea, '_run_rule', side_effect=failing_run), \
+            mock.patch('elastalert.elastalert.streaming_bulk', side_effect=fake_streaming_bulk(sent)):
+        with pytest.raises(ValueError):
+            ea.run_rule(ea.rules[0], END, START)
+
+    assert [[action['_source']['rule_name'] for action in actions] for actions in sent] == [['anytest']]
+    assert ea.thread_data.writeback_batch is None
+
+
+@pytest.mark.parametrize('item, expected', [
+    ({'index': {'_id': 'x', 'status': 400, 'error': {'type': 'mapper_parsing_exception'}}},
+     "400 {'type': 'mapper_parsing_exception'}"),
+    # From a request that failed as a whole: the record and the exception object are left out
+    ({'index': {'error': 'ConnectionTimeout', 'status': 'TIMEOUT', 'exception': ValueError('x'),
+                'data': {'match_body': {}}}}, 'TIMEOUT ConnectionTimeout'),
+    ('unexpected', 'unexpected'),
+])
+def test_describe_bulk_error(ea, item, expected):
+    assert ea.describe_bulk_error(item) == expected
 
 
 def test_writeback_batch_lines_only_applies_inside_run_rule(ea):

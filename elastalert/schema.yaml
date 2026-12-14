@@ -258,6 +258,8 @@ properties:
 
   # Optional Settings
   es_hosts: {type: array, items: {type: string}}
+  # A rule's client is built from the rule, so a rule file can set this too; config.yaml values are checked in config.py
+  es_pool_maxsize: {type: integer, minimum: 0, maximum: 1000}
   import:
     anyOf:
       - type: array
@@ -271,7 +273,7 @@ properties:
   exponential_realert: *timeframe
   silence_check_interval:
     anyOf:
-      - {type: number, minimum: 0}
+      - {type: number, minimum: 0, maximum: 31536000}
       - {enum: [run_every]}
 
   buffer_time: *timeframe

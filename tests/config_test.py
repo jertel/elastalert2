@@ -260,10 +260,15 @@ def test_config_loads_logging2(caplog):
 
 
 @pytest.mark.parametrize('key, value, expected', [
-    ('silence_check_interval', '30', 30.0),
+    ('silence_check_interval', 30, 30),
+    ('silence_check_interval', 1.5, 1.5),
+    ('silence_check_interval', 31536000, 31536000),
     ('silence_check_interval', 'run_every', 'run_every'),
+    ('silence_check_cache_size', 500, 500),
     ('writeback_batch_lines', 100, 100),
+    ('writeback_batch_lines', 1000, 1000),
     ('es_pool_maxsize', 64, 64),
+    ('es_pool_maxsize', 1000, 1000),
 ])
 def test_config_loads_tuning_options(key, value, expected):
     dir_path = os.path.dirname(os.path.realpath(__file__))
@@ -279,10 +284,25 @@ def test_config_loads_tuning_options(key, value, expected):
 
 
 @pytest.mark.parametrize('key, value, expected', [
-    ('writeback_batch_lines', 'lots', 'writeback_batch_lines must be a number'),
-    ('writeback_batch_lines', -1, 'writeback_batch_lines must not be negative'),
+    ('writeback_batch_lines', 'lots', 'writeback_batch_lines must be a whole number'),
+    ('writeback_batch_lines', '100', 'writeback_batch_lines must be a whole number'),
+    ('writeback_batch_lines', True, 'writeback_batch_lines must be a whole number'),
+    ('writeback_batch_lines', 2.7, 'writeback_batch_lines must be a whole number'),
+    ('writeback_batch_lines', -1, 'writeback_batch_lines must be a whole number from 0 to 1000'),
+    ('writeback_batch_lines', 1001, 'writeback_batch_lines must be a whole number from 0 to 1000, got 1001'),
+    ('es_pool_maxsize', 1.5, 'es_pool_maxsize must be a whole number'),
+    ('es_pool_maxsize', True, 'es_pool_maxsize must be a whole number'),
+    ('es_pool_maxsize', 1001, 'es_pool_maxsize must be a whole number from 0 to 1000, got 1001'),
+    ('es_pool_maxsize', 1000000, 'es_pool_maxsize must be a whole number from 0 to 1000, got 1000000'),
+    ('silence_check_cache_size', 0, 'silence_check_cache_size must be a whole number at least 1'),
+    ('silence_check_cache_size', 1000.0, 'silence_check_cache_size must be a whole number'),
     ('silence_check_interval', 'lots', 'silence_check_interval must be a number'),
-    ('silence_check_interval', -1, 'silence_check_interval must not be negative'),
+    ('silence_check_interval', '30', 'silence_check_interval must be a number'),
+    ('silence_check_interval', True, 'silence_check_interval must be a number'),
+    ('silence_check_interval', -1, 'silence_check_interval must be a number from 0 to 31536000'),
+    ('silence_check_interval', float('nan'), 'silence_check_interval must be a number from 0 to 31536000'),
+    ('silence_check_interval', float('inf'), 'silence_check_interval must be a number from 0 to 31536000'),
+    ('silence_check_interval', 1e12, 'silence_check_interval must be a number from 0 to 31536000'),
 ])
 def test_config_loads_tuning_option_error(key, value, expected):
     dir_path = os.path.dirname(os.path.realpath(__file__))

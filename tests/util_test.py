@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 
 from elastalert.util import add_keyword_postfix
 from elastalert.util import build_es_conn_config
+from elastalert.util import check_number
 from elastalert.util import dt_to_int
 from elastalert.util import dt_to_ts
 from elastalert.util import dt_to_ts_with_format
@@ -734,3 +735,31 @@ def test_get_version(version, distro, expectedversion, es_env_version):
 def test_expand_string_into_array(value, expect):
     actual = expand_string_into_array(value)
     assert expect == actual
+
+
+@pytest.mark.parametrize('value, kwargs', [
+    (0, {'minimum': 0}),
+    (7, {'minimum': 1, 'whole': True}),
+    (1.5, {'minimum': 0, 'maximum': 2}),
+    # Too large for a float, but still a whole number
+    (10 ** 400, {'minimum': 0, 'whole': True}),
+])
+def test_check_number(value, kwargs):
+    assert check_number('opt', value, **kwargs) == value
+
+
+@pytest.mark.parametrize('value, kwargs, expected', [
+    (None, {'minimum': 0}, 'opt must be a number, got None'),
+    ('5', {'minimum': 0}, "opt must be a number, got '5'"),
+    (False, {'minimum': 0}, 'opt must be a number, got False'),
+    (5.0, {'minimum': 0, 'whole': True}, 'opt must be a whole number, got 5.0'),
+    (float('-inf'), {'minimum': 0}, 'opt must be a number at least 0, got -inf'),
+    (float('nan'), {'minimum': 0, 'maximum': 2}, 'opt must be a number from 0 to 2, got nan'),
+    (3, {'minimum': 0, 'maximum': 2}, 'opt must be a number from 0 to 2, got 3'),
+    # A clear error, not the OverflowError of converting it to a float
+    (10 ** 400, {'minimum': 0, 'maximum': 2, 'whole': True}, 'opt must be a whole number from 0 to 2'),
+])
+def test_check_number_error(value, kwargs, expected):
+    with pytest.raises(EAException) as e:
+        check_number('opt', value, **kwargs)
+    assert expected in str(e.value)

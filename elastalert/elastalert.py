@@ -13,6 +13,8 @@ import threading
 import time
 import timeit
 import traceback
+import uuid
+from collections import OrderedDict
 from email.mime.text import MIMEText
 from smtplib import SMTP
 from smtplib import SMTPException
@@ -39,14 +41,11 @@ from elastalert.opensearch_external_url_formatter import create_opensearch_exter
 from elastalert.prometheus_wrapper import PrometheusWrapper
 from elastalert.ruletypes import FlatlineRule
 from elastalert.ruletypes import RuleType
-from elastalert.util import (add_keyword_postfix, cronite_datetime_to_timestamp, dt_to_ts, dt_to_unix, EAException,
-                             elastalert_logger, elasticsearch_client, format_index, lookup_es_key, parse_deadline,
-                             parse_duration, pretty_ts, replace_dots_in_field_names, seconds, set_es_key,
-                             should_scrolling_continue, total_seconds, ts_add, ts_now, ts_to_dt, unix_to_dt,
-                             ts_utc_to_tz)
-
-# Bound on remembered "not silenced" answers; high-cardinality query keys would otherwise grow it forever
-MAX_NOT_SILENCED_ENTRIES = 100000
+from elastalert.util import (add_keyword_postfix, cronite_datetime_to_timestamp, DEFAULT_SILENCE_CHECK_CACHE_SIZE,
+                             dt_to_ts, dt_to_unix, EAException, elastalert_logger, elasticsearch_client, format_index,
+                             lookup_es_key, parse_deadline, parse_duration, pretty_ts, replace_dots_in_field_names,
+                             seconds, set_es_key, should_scrolling_continue, total_seconds, ts_add, ts_now, ts_to_dt,
+                             unix_to_dt, ts_utc_to_tz)
 
 
 class ElastAlerter(object):
@@ -166,7 +165,12 @@ class ElastAlerter(object):
         # How long a silence lookup that found nothing is trusted (a rule's own value wins), and when each
         # silence key last had such a lookup
         self.silence_check_interval = self.conf.get('silence_check_interval', 0)
-        self.no_silence_found_at = {}
+        # Oldest lookup first, so expired entries are dropped from the front; bounded by silence_check_cache_size
+        self.no_silence_found_at = OrderedDict()
+        self.no_silence_lock = threading.Lock()
+        self.silence_check_cache_size = self.conf.get('silence_check_cache_size', DEFAULT_SILENCE_CHECK_CACHE_SIZE)
+        self.longest_silence_check_interval = 0
+        self.silence_check_cache_full_warned = False
         self.writeback_batch_lines = self.conf.get('writeback_batch_lines', 0)
         self.rule_hashes = self.rules_loader.get_hashes(self.conf, self.args.rule)
         self.starttime = self.args.start
@@ -1579,10 +1583,13 @@ class ElastAlerter(object):
 
         return self.index_writeback(self.writeback_es.resolve_writeback_index(self.writeback_index, doc_type), body)
 
-    def index_writeback(self, index, body):
-        """ Index one writeback document. Errors are logged (and notified), not raised. """
+    def index_writeback(self, index, body, doc_id=None):
+        """ Index one writeback document, with the given _id if there is one. Errors are logged (and notified),
+        not raised. """
         try:
-            return self.writeback_es.index(index=index, body=body)
+            if doc_id is None:
+                return self.writeback_es.index(index=index, body=body)
+            return self.writeback_es.index(index=index, body=body, id=doc_id)
         except ElasticsearchException as e:
             elastalert_logger.exception("Error writing alert info to Elasticsearch: %s" % (e))
             if self.notify_all_errors:
@@ -1603,7 +1610,10 @@ class ElastAlerter(object):
                 self.flush_writeback_batch()
             return False
 
-        batch.append((self.writeback_es.resolve_writeback_index(self.writeback_index, doc_type), body))
+        # The _id is chosen here, so writing the record again after a failed bulk request replaces it
+        # instead of adding a duplicate
+        index = self.writeback_es.resolve_writeback_index(self.writeback_index, doc_type)
+        batch.append((index, uuid.uuid4().hex, body))
         if len(batch) >= self.writeback_batch_lines:
             self.flush_writeback_batch()
         return True
@@ -1612,13 +1622,15 @@ class ElastAlerter(object):
         """ Send the alert records this thread has queued as bulk requests.
 
         Records the bulk request does not accept, or all of them if the request itself fails, are
-        indexed one at a time, so each failure is logged and notified as it is without batching. """
+        indexed one at a time, so each failure is logged and notified as it is without batching. Each
+        record keeps the _id it was given when queued, so one the cluster had already stored is replaced,
+        not duplicated. """
         batch = getattr(self.thread_data, 'writeback_batch', None)
         if not batch:
             return
         self.thread_data.writeback_batch = []
 
-        actions = ({'_index': index, '_source': body} for index, body in batch)
+        actions = ({'_index': index, '_id': doc_id, '_source': body} for index, doc_id, body in batch)
         processed = 0
         failed = []
         first_error = None
@@ -1630,16 +1642,28 @@ class ElastAlerter(object):
                 processed += 1
                 if not ok:
                     failed.append(record)
-                    first_error = first_error or item
+                    if first_error is None:
+                        first_error = self.describe_bulk_error(item)
         except Exception as e:
             elastalert_logger.exception("Error writing alert info to Elasticsearch in bulk: %s" % (e))
+            if first_error is None:
+                first_error = '%s: %s' % (type(e).__name__, e)
         failed.extend(batch[processed:])
 
         if failed:
             elastalert_logger.warning("%d of %d alert records were not written in bulk, writing them one by one; "
                                       "first error: %s" % (len(failed), len(batch), first_error))
-        for index, body in failed:
-            self.index_writeback(index, body)
+        for index, doc_id, body in failed:
+            self.index_writeback(index, body, doc_id)
+
+    @staticmethod
+    def describe_bulk_error(item):
+        """ The status and error of one failed streaming_bulk result, without the record itself """
+        try:
+            result = next(iter(item.values()))
+            return '%s %s' % (result.get('status'), result.get('error'))
+        except (AttributeError, StopIteration):
+            return str(item)
 
     def find_recent_pending_alerts(self, time_limit):
         """ Queries writeback_es to find alerts that did not send
@@ -1925,7 +1949,8 @@ class ElastAlerter(object):
         # rather than an expiry, so rules sharing a realert_key each apply their own interval.
         check_interval = self.get_silence_check_interval(rule)
         if check_interval:
-            found_at = self.no_silence_found_at.get(rule_name)
+            with self.no_silence_lock:
+                found_at = self.no_silence_found_at.get(rule_name)
             if found_at is not None and ts_now() < found_at + datetime.timedelta(seconds=check_interval):
                 return False
 
@@ -1954,10 +1979,42 @@ class ElastAlerter(object):
                 return True
 
         if check_interval:
-            if len(self.no_silence_found_at) >= MAX_NOT_SILENCED_ENTRIES:
-                self.no_silence_found_at.clear()
-            self.no_silence_found_at[rule_name] = ts_now()
+            self.remember_no_silence(rule_name, check_interval)
         return False
+
+    def remember_no_silence(self, rule_name, check_interval):
+        """ Records that a silence lookup for rule_name found nothing, for is_silenced to trust.
+
+        Entries are kept oldest first. Those older than the longest interval in use can no longer be
+        trusted by any rule and are dropped. When silence_check_cache_size entries are still within their
+        interval, a new key is not added, so it is searched on each match until older entries expire.
+        Evicting the oldest instead would not help: rules look up their keys in much the same order every
+        run, so the entries evicted would be the ones needed next. """
+        found = self.no_silence_found_at
+        with self.no_silence_lock:
+            # Taken under the lock, so the entries stay in time order
+            now = ts_now()
+            if rule_name in found:
+                # Moves it to the end, the newest lookup
+                del found[rule_name]
+                found[rule_name] = now
+                return
+
+            self.longest_silence_check_interval = max(self.longest_silence_check_interval, check_interval)
+            expired = now - datetime.timedelta(seconds=self.longest_silence_check_interval)
+            while found and next(iter(found.values())) <= expired:
+                found.popitem(last=False)
+
+            if len(found) >= self.silence_check_cache_size:
+                if not self.silence_check_cache_full_warned:
+                    self.silence_check_cache_full_warned = True
+                    elastalert_logger.warning(
+                        'silence_check_cache_size (%d) reached: more rules and query keys had a silence lookup '
+                        'within silence_check_interval than it allows. New keys are searched on every match '
+                        'until older entries expire; raise silence_check_cache_size to avoid this.'
+                        % self.silence_check_cache_size)
+                return
+            found[rule_name] = now
 
     def handle_notify_error(self, message, rule, exception=None):
         if self.notify_email:
