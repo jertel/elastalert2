@@ -2425,6 +2425,20 @@ Optional:
 ``telegram_parse_mode``: The Telegram parsing mode, which determines the format of the alert text body. Possible values are ``markdown``, ``markdownV2``, ``html``. Defaults to ``markdown``.
 
 ``telegram_thread_id``: Unique identifier for the target thread of supergroup/forum using telegram message_thread_id (Optional, positive integer value, no default).
+Delivery is paced across rules in the same process. The default minimum
+interval is 3.1 seconds per bot and chat (``telegram_chat_interval``) and
+0.05 seconds per bot (``telegram_bot_interval``). Replicas have independent budgets.
+
+``telegram_connect_timeout`` and ``telegram_read_timeout`` default to 5 and 15
+seconds. Network failures and server errors defer delivery for
+``telegram_retry_backoff`` seconds (default 10). Telegram HTTP 429 responses
+defer delivery using the advertised retry interval when available.
+
+When upgrading an existing Elasticsearch 7 or 8 writeback index, add a date
+field named ``retry_at`` (format ``date_optional_time``) and a boolean field named
+``delivery_failed_permanently`` to the index named by ``writeback_index`` before
+starting ElastAlert. Newly created indices include both fields.
+
 
 Example usage::
 

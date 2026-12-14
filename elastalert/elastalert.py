@@ -28,6 +28,7 @@ from elasticsearch.exceptions import ElasticsearchException
 from elasticsearch.exceptions import NotFoundError
 from elasticsearch.exceptions import TransportError
 
+from elastalert.delivery import PermanentAlertException, RetryableAlertException
 from elastalert.alerters.debug import DebugAlerter
 from elastalert.config import load_conf
 from elastalert.enhancements import DropMatchException
@@ -1186,7 +1187,7 @@ class ElastAlerter(object):
         self.running = True
         elastalert_logger.info("Starting up")
         self.scheduler.add_job(self.handle_pending_alerts, 'interval',
-                               seconds=self.run_every.total_seconds(),
+                               seconds=self.conf.get('delivery_retry_interval', 1),
                                id='_internal_handle_pending_alerts',
                                name='Internal: Handle Pending Alerts')
         self.scheduler.add_job(self.handle_config_change, 'interval',
@@ -1373,6 +1374,7 @@ class ElastAlerter(object):
             return self.send_alert(matches, rule, alert_time=alert_time, retried=retried)
         except Exception as e:
             self.handle_uncaught_exception(e, rule)
+            return False
 
     def include_rule_params_in_matches(self, matches, rule):
         if len(rule.get('include_rule_params_in_matches',[])) > 0:
@@ -1458,6 +1460,8 @@ class ElastAlerter(object):
         # Run the alerts
         alert_sent = False
         alert_exception = None
+        retry_at = None
+        permanent_failure = False
         # Alert.pipeline is a single object shared between every alerter
         # This allows alerters to pass objects and data between themselves
         alert_pipeline = {"alert_time": alert_time}
@@ -1465,6 +1469,15 @@ class ElastAlerter(object):
             alert.pipeline = alert_pipeline
             try:
                 alert.alert(matches)
+            except RetryableAlertException as e:
+                deadline = ts_now() + datetime.timedelta(seconds=e.retry_after)
+                retry_at = max(retry_at, deadline) if retry_at else deadline
+                alert_exception = str(e)
+                elastalert_logger.info('Delivery deferred for rule %s: %s', rule['name'], e)
+            except PermanentAlertException as e:
+                permanent_failure = True
+                alert_exception = str(e)
+                self.handle_error('Permanent delivery failure: %s' % e, {'rule': rule['name']})
             except EAException as e:
                 self.handle_error('Error while running alert %s: %s' % (alert.get_info()['type'], e), {'rule': rule['name']})
                 alert_exception = str(e)
@@ -1474,14 +1487,21 @@ class ElastAlerter(object):
 
         # Write the alert(s) to ES
         agg_id = None
+        persisted = True
         for match in matches:
             alert_body = self.get_alert_body(match, rule, alert_sent, alert_time, alert_exception)
+            if not alert_sent and retry_at:
+                alert_body['retry_at'] = dt_to_ts(retry_at)
+            if not alert_sent and permanent_failure and retry_at is None:
+                alert_body['delivery_failed_permanently'] = True
             # Set all matches to aggregate together
             if agg_id:
                 alert_body['aggregate_id'] = agg_id
             res = self.writeback('elastalert', alert_body, rule)
             if res and not agg_id:
                 agg_id = res['_id']
+            persisted = persisted and bool(res)
+        return persisted
 
     def get_alert_body(self, match, rule, alert_sent, alert_time, alert_exception=None):
         body = {
@@ -1573,10 +1593,17 @@ class ElastAlerter(object):
         time_filter = {'range': {'alert_time': {'gte': dt_to_ts(ts_now() - time_limit),
                                                 'lte': dt_to_ts(ts_now())}}}
         sort = {'sort': {'alert_time': {'order': 'asc'}}}
-        query = {'query': {'bool': {'must': inner_query, 'filter': time_filter}}}
+        due_filter = {'bool': {'should': [
+            {'bool': {'must_not': {'exists': {'field': 'retry_at'}}}},
+            {'range': {'retry_at': {'lte': dt_to_ts(ts_now())}}},
+        ], 'minimum_should_match': 1}}
+        query = {'query': {'bool': {
+            'must': inner_query, 'filter': [time_filter, due_filter],
+            'must_not': [{'term': {'delivery_failed_permanently': True}}],
+        }}}
         query.update(sort)
         try:
-            res = self.writeback_es.search(index=self.writeback_index, body=query, size=1000)
+            res = self.writeback_es.search(index=self.writeback_index, body=query, size=self.conf.get('delivery_retry_batch_size', 100))
             if res['hits']['hits']:
                 return res['hits']['hits']
         except ElasticsearchException as e:
@@ -1586,75 +1613,73 @@ class ElastAlerter(object):
         return []
 
     def send_pending_alerts(self):
+        # This scheduler job has max_instances=1. Only aggregate state needs
+        # synchronization with rule workers; network delivery never holds it.
+        pending_alerts = self.find_recent_pending_alerts(self.alert_time_limit)
+        for document in pending_alerts:
+            _id = document['_id']
+            alert = document['_source']
+            try:
+                rule_name = alert['rule_name']
+                alert_time = alert['alert_time']
+                match_body = alert['match_body']
+            except KeyError:
+                continue
+            rule = next((rule for rule in self.rules if rule['name'] == rule_name), None)
+            if rule is None or ts_now() <= ts_to_dt(alert_time):
+                continue
+            # Defense in depth for custom loaders or a clock shift after search.
+            if alert.get('delivery_failed_permanently'):
+                continue
+            if alert.get('retry_at') and ts_now() < ts_to_dt(alert['retry_at']):
+                continue
+            self.thread_data.current_es = elasticsearch_client(rule)
+            with self.alert_lock:
+                aggregate_documents = self.get_aggregated_matches(_id, delete=False, include_ids=True)
+                aggregated_matches = [document['_source'] for document in aggregate_documents]
+                for qk, agg_id in list(rule['current_aggregate_id'].items()):
+                    if agg_id == _id:
+                        rule['current_aggregate_id'].pop(qk)
+                # Producers now create a fresh aggregate while this one sends.
+            if aggregated_matches:
+                matches = [match_body] + [item['match_body'] for item in aggregated_matches]
+                persisted = self.alert(matches, rule, alert_time=alert_time)
+            else:
+                persisted = self.alert([match_body], rule, alert_time=alert_time,
+                                       retried=not rule.get('aggregation'))
+            # If writeback failed, retain the original pending document.
+            if persisted is False:
+                continue
+            try:
+                consumed_ids = [document['_id'] for document in aggregate_documents]
+                # A full page may have more children. Keep its parent as an
+                # anchor for the next pass (at-least-once delivery).
+                if len(aggregate_documents) < self.max_aggregation:
+                    consumed_ids.append(_id)
+                for consumed_id in consumed_ids:
+                    self.writeback_es.delete_by_query(index=self.writeback_index,
+                                                      body={'query': {'term': {'_id': consumed_id}}})
+            except ElasticsearchException:
+                self.handle_error('Failed to delete alert %s at %s' % (_id, alert_time))
+
+        batches = []
         with self.alert_lock:
-            pending_alerts = self.find_recent_pending_alerts(self.alert_time_limit)
-            for alert in pending_alerts:
-                _id = alert['_id']
-                alert = alert['_source']
-                try:
-                    rule_name = alert.pop('rule_name')
-                    alert_time = alert.pop('alert_time')
-                    match_body = alert.pop('match_body')
-                except KeyError:
-                    # Malformed alert, drop it
-                    continue
-
-                # Find original rule
-                for rule in self.rules:
-                    if rule['name'] == rule_name:
-                        break
-                else:
-                    # Original rule is missing, keep alert for later if rule reappears
-                    continue
-
-                # Set current_es for top_count_keys query
-                self.thread_data.current_es = elasticsearch_client(rule)
-
-                # Send the alert unless it's a future alert
-                if ts_now() > ts_to_dt(alert_time):
-                    aggregated_matches = self.get_aggregated_matches(_id)
-                    if aggregated_matches:
-                        matches = [match_body] + [agg_match['match_body'] for agg_match in aggregated_matches]
-                        self.alert(matches, rule, alert_time=alert_time)
-                    else:
-                        # If this rule isn't using aggregation, this must be a retry of a failed alert
-                        retried = False
-                        if not rule.get('aggregation'):
-                            retried = True
-                        self.alert([match_body], rule, alert_time=alert_time, retried=retried)
-
-                    if rule['current_aggregate_id']:
-                        for qk, agg_id in rule['current_aggregate_id'].items():
-                            if agg_id == _id:
-                                rule['current_aggregate_id'].pop(qk)
-                                break
-
-                    # Delete it from the index
-                    try:
-                        self.writeback_es.delete_by_query(index=self.writeback_index, body={'query': {'term': {'_id': _id}}})
-                    except ElasticsearchException:  # TODO: Give this a more relevant exception, try:except: is evil.
-                        self.handle_error("Failed to delete alert %s at %s" % (_id, alert_time))
-
-            # Send in memory aggregated alerts
             for rule in self.rules:
                 if rule['agg_matches']:
-                    for aggregation_key_value, aggregate_alert_time in rule['aggregate_alert_time'].items():
-                        if ts_now() > aggregate_alert_time:
-                            alertable_matches = [
-                                agg_match
-                                for agg_match
-                                in rule['agg_matches']
-                                if self.get_aggregation_key_value(rule, agg_match) == aggregation_key_value
-                            ]
-                            self.alert(alertable_matches, rule)
-                            rule['agg_matches'] = [
-                                agg_match
-                                for agg_match
-                                in rule['agg_matches']
-                                if self.get_aggregation_key_value(rule, agg_match) != aggregation_key_value
-                            ]
+                    for key, deadline in list(rule['aggregate_alert_time'].items()):
+                        if ts_now() > deadline:
+                            matches = [match for match in rule['agg_matches']
+                                       if self.get_aggregation_key_value(rule, match) == key]
+                            if matches:
+                                batches.append((rule, matches))
+                            rule['agg_matches'] = [match for match in rule['agg_matches']
+                                                   if self.get_aggregation_key_value(rule, match) != key]
+        for rule, matches in batches:
+            if self.alert(matches, rule) is False:
+                with self.alert_lock:
+                    rule['agg_matches'].extend(matches)
 
-    def get_aggregated_matches(self, _id):
+    def get_aggregated_matches(self, _id, delete=True, include_ids=False):
         """ Removes and returns all matches from writeback_es that have aggregate_id == _id """
 
         # XXX if there are more than self.max_aggregation matches, you have big alerts and we will leave entries in ES.
@@ -1664,8 +1689,9 @@ class ElastAlerter(object):
             res = self.writeback_es.search(index=self.writeback_index, body=query,
                                            size=self.max_aggregation)
             for match in res['hits']['hits']:
-                matches.append(match['_source'])
-                self.writeback_es.delete_by_query(index=self.writeback_index, body={'query': {'term': {'_id': match['_id']}}})
+                matches.append(match if include_ids else match['_source'])
+                if delete:
+                    self.writeback_es.delete_by_query(index=self.writeback_index, body={'query': {'term': {'_id': match['_id']}}})
         except (KeyError, ElasticsearchException) as e:
             self.handle_error("Error fetching aggregated matches: %s" % (e), {'id': _id})
         return matches
