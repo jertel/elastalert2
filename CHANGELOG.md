@@ -5,6 +5,7 @@
 
 ## New features
 - [SMSTunnel] New SMSTunnel alerter - [#1782](https://github.com/jertel/elastalert2/pull/1782) - @narcisbodea
+- Improve silence checks and writeback logic for performance gains - [#1787](https://github.com/jertel/elastalert2/pull/1787) - @kingchun1991
 - [Notifly] New Notifly alerter - [#1789](https://github.com/jertel/elastalert2/pull/1789) - @AminDhouib
 
 ## Other changes

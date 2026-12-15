@@ -2,6 +2,7 @@
 import collections
 import datetime
 import logging
+import math
 import os
 import re
 import sys
@@ -251,6 +252,41 @@ class EAException(Exception):
     pass
 
 
+# Largest silence_check_interval, in seconds (one year): far longer than any useful interval, and far below
+# values such as 1e12 that overflow date arithmetic
+MAX_SILENCE_CHECK_INTERVAL = 365 * 24 * 3600
+# Default silence_check_cache_size: how many "no silence found" lookups are remembered
+DEFAULT_SILENCE_CHECK_CACHE_SIZE = 100000
+# Largest es_pool_maxsize. urllib3 fills each pool with this many slots when it is created, and every rule has
+# its own client, so a typo such as 1000000 would cost gigabytes; no setup has more concurrent requests than this.
+MAX_ES_POOL_MAXSIZE = 1000
+# Largest writeback_batch_lines. Each running rule holds up to this many alert records in memory, and loses all but
+# one of them if ElastAlert 2 stops mid-run, while bulk requests past a few hundred records save little more.
+MAX_WRITEBACK_BATCH_LINES = 1000
+
+
+def check_number(name, value, minimum, maximum=None, whole=False):
+    """ Returns value if it is a finite number from minimum to maximum, and a whole number when whole is
+    set; otherwise raises EAException naming the setting. Booleans and strings are not numbers, even
+    though YAML and Python can turn them into one. """
+    kind = 'a whole number' if whole else 'a number'
+    if isinstance(value, bool) or not isinstance(value, int if whole else (int, float)):
+        raise EAException('%s must be %s, got %r' % (name, kind, value))
+    # isfinite only for floats: it cannot convert an int with hundreds of digits, and every int is finite
+    if (isinstance(value, float) and not math.isfinite(value)) or value < minimum or \
+            (maximum is not None and value > maximum):
+        limits = 'at least %s' % minimum if maximum is None else 'from %s to %s' % (minimum, maximum)
+        raise EAException('%s must be %s %s, got %r' % (name, kind, limits, value))
+    return value
+
+
+def check_silence_check_interval(value):
+    """ Validates silence_check_interval, from config.yaml or a rule: seconds, or 'run_every' """
+    if value == 'run_every':
+        return value
+    return check_number('silence_check_interval', value, 0, MAX_SILENCE_CHECK_INTERVAL)
+
+
 def seconds(td):
     return td.seconds + td.days * 24 * 3600
 
@@ -366,6 +402,7 @@ def build_es_conn_config(conf):
     parsed_conf['es_conn_timeout'] = conf.get('es_conn_timeout', 20)
     parsed_conf['send_get_body_as'] = conf.get('es_send_get_body_as', 'GET')
     parsed_conf['ssl_show_warn'] = conf.get('ssl_show_warn', True)
+    parsed_conf['es_pool_maxsize'] = conf.get('es_pool_maxsize')
 
     if os.environ.get('ES_USERNAME'):
         parsed_conf['es_username'] = os.environ.get('ES_USERNAME')

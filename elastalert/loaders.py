@@ -61,6 +61,7 @@ from elastalert.alerters.yzj import YzjAlerter
 from elastalert.alerters.zabbix import ZabbixAlerter
 from elastalert.alerters.tencentsms import TencentSMSAlerter
 from elastalert.alerters.indexer import IndexerAlerter
+from elastalert.util import check_silence_check_interval
 from elastalert.util import dt_to_ts
 from elastalert.util import dt_to_ts_with_format
 from elastalert.util import dt_to_unix
@@ -328,6 +329,12 @@ class RulesLoader(object):
             self.rule_schema.validate(rule)
         except jsonschema.ValidationError as e:
             raise EAException("Invalid Rule file: %s\n%s" % (filename, e))
+        # JSON schema bounds cannot reject NaN
+        if 'silence_check_interval' in rule:
+            try:
+                check_silence_check_interval(rule['silence_check_interval'])
+            except EAException as e:
+                raise EAException("Invalid Rule file: %s\n%s" % (filename, e))
 
         try:
             # Set all time based parameters
