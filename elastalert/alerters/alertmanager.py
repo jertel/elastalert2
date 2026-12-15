@@ -91,8 +91,9 @@ class AlertmanagerAlerter(Alerter):
         }
 
         if self.resolve_timeout is not None:
-            end_time = self.now() + self.resolve_timeout
-            payload['endsAt'] = end_time.isoformat()
+            now = self.now()
+            payload['startsAt'] = now.isoformat()
+            payload['endsAt'] = (now + self.resolve_timeout).isoformat()
 
         for host in self.hosts:
             try:

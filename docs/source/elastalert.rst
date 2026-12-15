@@ -55,6 +55,7 @@ Currently, we have support built in for these alert types:
 - Matrix Hookshot
 - Mattermost
 - Microsoft Power Automate
+- Notifly
 - OpsGenie
 - PagerDuty
 - PagerTree

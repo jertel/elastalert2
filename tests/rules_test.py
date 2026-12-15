@@ -253,6 +253,34 @@ def test_spike_deep_key():
     assert 'LOL' in rule.cur_windows
 
 
+@pytest.mark.parametrize(
+    ["field_value", "low", "high"],
+    [
+        pytest.param('bytes', {'bytes': 10}, {'bytes': 50}, id="top_level_field"),
+        pytest.param('foo.bar.baz', {'foo': {'bar': {'baz': 10}}}, {'foo': {'bar': {'baz': 50}}}, id="nested_field"),
+    ]
+)
+def test_spike_field_value(field_value, low, high):
+    rules = {'spike_height': 2,
+             'timeframe': datetime.timedelta(seconds=10),
+             'spike_type': 'up',
+             'timestamp_field': '@timestamp',
+             'field_value': field_value}
+    rule = SpikeRule(rules)
+
+    # One event per second, the value of the field goes from 10 to 50 after 30 seconds.
+    # Half a second later comes an event without the field, which must be skipped.
+    start = ts_to_dt('2014-09-26T12:00:00Z')
+    events = []
+    for n in range(40):
+        events.append(create_event(start + datetime.timedelta(seconds=n), **(low if n < 30 else high)))
+        events.append(create_event(start + datetime.timedelta(seconds=n, milliseconds=500)))
+    rule.add_data(events)
+    assert len(rule.matches) == 1
+    assert rule.matches[0]['reference_count'] == 10
+    assert rule.matches[0]['spike_count'] == 22
+
+
 def test_spike_no_data():
     rules = {'threshold_ref': 10,
              'spike_height': 2,

@@ -428,6 +428,7 @@ def test_alertmanager_resolve_timeout(caplog):
                 '@timestamp: 2021-01-01T00:00:00\n' +
                 'message: Quit 123\nsomefield: foobarbaz\n'
             },
+            'startsAt': '2023-07-14T00:00:00+00:00',
             'endsAt': '2023-07-14T00:10:00+00:00',
             'labels': {
                 'source': 'elastalert',

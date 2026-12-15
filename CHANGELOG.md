@@ -5,10 +5,13 @@
 
 ## New features
 - [SMSTunnel] New SMSTunnel alerter - [#1782](https://github.com/jertel/elastalert2/pull/1782) - @narcisbodea
-- Add `silence_check_interval` (global or per rule, in seconds or `run_every`), `silence_check_cache_size`, `writeback_batch_lines` and `es_pool_maxsize` options to cut writeback requests for large rule sets - [#1787](https://github.com/jertel/elastalert2/pull/1787) - @kingchun1991
+- Improve silence checks and writeback logic for performance gains - [#1787](https://github.com/jertel/elastalert2/pull/1787) - @kingchun1991
+- [Notifly] New Notifly alerter - [#1789](https://github.com/jertel/elastalert2/pull/1789) - @AminDhouib
 
 ## Other changes
 - [PagerDuty] Pinned requests-ntlm2 to 6.6.0 since 7.x has breaking changes - [#1783](https://github.com/jertel/elastalert2/pull/1783) - @jertel
+- [Spike] Fix `field_value` being ignored when the field is nested in the document - [#1785](https://github.com/jertel/elastalert2/pull/1785) - @GTosetti
+- [Alertmanager] Alerts no longer show as starting in the future when `alertmanager_resolve_time` is used; introduced `startsAt` property - [#1788](https://github.com/jertel/elastalert2/pull/1788) - @victorhaggqvist
 
 # 2.32.0
 
