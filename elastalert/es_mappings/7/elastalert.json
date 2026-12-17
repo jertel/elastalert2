@@ -34,6 +34,13 @@
     },
     "aggregate_id": {
       "type": "keyword"
+    },
+    "retry_at": {
+      "type": "date",
+      "format": "date_optional_time"
+    },
+    "delivery_failed_permanently": {
+      "type": "boolean"
     }
   }
 }

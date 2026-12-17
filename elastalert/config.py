@@ -2,6 +2,7 @@
 import datetime
 import logging
 import logging.config
+import math
 
 from envparse import Env
 
@@ -71,6 +72,13 @@ def load_conf(args, defaults=None, overrides=None):
     # Make sure we have all required globals
     if required_globals - frozenset(list(conf.keys())):
         raise EAException('%s must contain %s' % (filename, ', '.join(required_globals - frozenset(list(conf.keys())))))
+
+    for option, default in [('delivery_retry_interval', 1), ('delivery_retry_batch_size', 100)]:
+        value = conf.setdefault(option, default)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            raise EAException('%s must be a finite positive number' % option)
+    if not isinstance(conf['delivery_retry_batch_size'], int):
+        raise EAException('delivery_retry_batch_size must be an integer')
 
     # Only an explicit max_query_size (not the default below) limits ES|QL. This line must above the 10000 limit set below.
     # This esql_limit is internal only and cannot be overriden via a config or rule yaml.
