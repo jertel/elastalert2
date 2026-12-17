@@ -73,7 +73,7 @@ def load_conf(args, defaults=None, overrides=None):
     if required_globals - frozenset(list(conf.keys())):
         raise EAException('%s must contain %s' % (filename, ', '.join(required_globals - frozenset(list(conf.keys())))))
 
-    for option, default in [('delivery_retry_interval', 1), ('delivery_retry_batch_size', 100)]:
+    for option, default in [('delivery_retry_interval', 5), ('delivery_retry_batch_size', 100)]:
         value = conf.setdefault(option, default)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
             raise EAException('%s must be a finite positive number' % option)

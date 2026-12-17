@@ -2439,6 +2439,20 @@ field named ``retry_at`` (format ``date_optional_time``) and a boolean field nam
 ``delivery_failed_permanently`` to the index named by ``writeback_index`` before
 starting ElastAlert. Newly created indices include both fields.
 
+For a single sender, set ``telegram_outbox_path`` to a writable SQLite file
+on a persistent private volume. The queue stores rendered messages and event
+data. Allow one consumer per file. Each chat sends its oldest message first,
+including after restart. A 429 pauses that chat. Other chats retain normal
+bot pacing. New queued messages have no age expiry. Monitor disk space,
+``elastalert_telegram_pending``, ``elastalert_telegram_oldest_seconds`` and
+``elastalert_telegram_delivery_total`` on the optional Prometheus endpoint.
+Drain before changing bot credentials or removing a rule. The final delivery
+result is written to Elasticsearch after confirmation or permanent failure.
+Ambiguous network failures or a crash before saving an acknowledgement can
+cause repeats. The Elasticsearch pending scan runs every five seconds by
+default (``delivery_retry_interval``).
+
+
 
 Example usage::
 

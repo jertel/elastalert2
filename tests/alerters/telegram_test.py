@@ -30,6 +30,8 @@ def test_telegram_thread_id(caplog):
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -71,6 +73,8 @@ def test_telegram_markdown(caplog):
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -113,6 +117,8 @@ def test_telegram_html(caplog):
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -156,6 +162,8 @@ def test_telegram_proxy():
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -195,6 +203,8 @@ def test_telegram_text_maxlength():
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -311,6 +321,8 @@ def test_telegram_matchs():
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match, match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],

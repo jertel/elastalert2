@@ -15,7 +15,7 @@ from elastalert import ElasticSearchClient
 from elastalert.auth import Auth
 from elasticsearch.exceptions import TransportError
 
-logging.basicConfig()
+logging.basicConfig(format='%(asctime)s %(levelname)s %(name)s %(message)s')
 logging.captureWarnings(True)
 elastalert_logger = logging.getLogger('elastalert')
 

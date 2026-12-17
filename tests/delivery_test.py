@@ -47,9 +47,9 @@ def test_timeout_is_bounded_and_token_is_not_in_error():
     assert 'SECRET-TEST-TOKEN' not in str(error.value)
 
 
-def test_429_defers_all_rules_of_bot_without_waiting():
+def test_429_defers_same_chat_without_waiting():
     first = sender()
-    second = sender(telegram_room_id='another-chat')
+    second = sender()
     with mock.patch('elastalert.telegram_limiter.time.monotonic', return_value=100):
         with mock.patch('requests.post', return_value=response(429, {
             'ok': False, 'parameters': {'retry_after': 43},
@@ -238,6 +238,7 @@ def test_aggregate_children_survive_failed_retry_persistence(ea):
 
 def test_full_aggregate_page_keeps_parent_for_remaining_children(ea):
     ea.max_aggregation = 1
+    ea.writeback_es.update = mock.Mock()
     ea.find_recent_pending_alerts = mock.Mock(return_value=[pending_document(ea)])
     ea.get_aggregated_matches = mock.Mock(return_value=[{
         '_id': 'child-1', '_source': {'match_body': {'@timestamp': dt_to_ts(ts_now())}},
@@ -293,3 +294,111 @@ def test_invalid_queue_settings_fail_before_startup(option, value):
                      debug=False, verbose=False, es_debug_trace=None)
     with pytest.raises(EAException, match=option):
         load_conf(args, overrides={option: value})
+
+
+def test_stage_pending_uses_real_search_wrapper(ea):
+    from elastalert import ElasticSearchClient
+    client = object.__new__(ElasticSearchClient)
+    client.transport = mock.Mock()
+    client.transport.perform_request.return_value = {'hits': {'hits': []}}
+    ea.writeback_es = client
+    ea.handle_pending_alerts()
+    call = client.transport.perform_request.call_args
+    assert call.args[1] == '/wb/_search'
+    assert isinstance(call.kwargs['body']['query']['bool']['filter'], list)
+
+
+@pytest.mark.parametrize('body', [b'<html>login</html>', b'{}', b'[]', b''])
+def test_proxy_200_is_not_confirmation(body):
+    resp = response()
+    resp._content = body
+    with mock.patch('requests.post', return_value=resp), pytest.raises(RetryableAlertException):
+        sender().alert([{}])
+
+
+@pytest.mark.parametrize('code', [408, 425])
+def test_transient_http_failures(code):
+    with mock.patch('requests.post', return_value=response(code)), pytest.raises(RetryableAlertException):
+        sender().alert([{}])
+
+
+def test_failed_channel_retried_in_isolation(ea):
+    telegram, slack = mock.Mock(), mock.Mock()
+    rule = ea.rules[0]
+    rule['alert'] = [telegram, slack]
+    telegram.alert.side_effect = RetryableAlertException('429', 40)
+    ea.send_alert([{}], rule)
+    doc = ea.writeback_es.index.call_args.kwargs['body']
+    assert not doc['alert_sent'] and 'retry_at' in doc
+    telegram.alert.side_effect = None
+    ea.send_alert([{}], rule, retried=True, pending={'_source': doc})
+    assert telegram.alert.call_count == 2 and slack.alert.call_count == 1
+
+
+@pytest.fixture
+def queued(ea, tmp_path):
+    from elastalert.outbox import Outbox
+    ea.outbox = Outbox(str(tmp_path / 'delivery.db'))
+    ea.rules[0]['alert'] = [sender(alert_text='{0}', alert_text_args=['text'])]
+    return ea
+
+
+def test_fifo_restart_and_cooldown(queued):
+    from elastalert.outbox import Outbox
+    ea = queued
+    with mock.patch('requests.post', side_effect=[
+            response(429, {'parameters': {'retry_after': 44}}), response(), response()]) as post:
+        ea.send_alert([{'text': 'older'}], ea.rules[0])
+        ea.outbox.drain(ea)
+        ea.outbox = Outbox(ea.outbox.path)
+        telegram_limiter.bot_due.clear()
+        telegram_limiter.chat_due.clear()
+        ea.send_alert([{'text': 'newer'}], ea.rules[0])
+        ea.outbox.drain(ea)
+        assert post.call_count == 1
+        with mock.patch('elastalert.outbox.time.time', return_value=2**32):
+            ea.outbox.drain(ea)
+        assert 'older' in json.loads(post.call_args.kwargs['data'])['text']
+        with mock.patch('elastalert.outbox.time.time', return_value=2**32+5):
+            telegram_limiter.bot_due.clear()
+            telegram_limiter.chat_due.clear()
+            ea.outbox.drain(ea)
+        assert 'newer' in json.loads(post.call_args.kwargs['data'])['text']
+        first = ea.writeback_es.index.call_args_list[0].kwargs['body']
+        assert first['retry_count'] == 1 and '429' in first['last_error']
+
+
+def test_ack_survives_failed_es_write_and_restart(queued):
+    from elastalert.outbox import Outbox
+    from elasticsearch.exceptions import ElasticsearchException
+    ea = queued
+    ea.writeback_es.index.side_effect = ElasticsearchException('down')
+    ea.send_alert([{'text': 'test'}], ea.rules[0])
+    with mock.patch('requests.post', return_value=response()) as post:
+        ea.outbox.drain(ea)
+        ea.outbox = Outbox(ea.outbox.path)
+        with mock.patch('elastalert.outbox.time.time', return_value=2**32):
+            ea.outbox.drain(ea)
+        ea.writeback_es.index.side_effect = None
+        with mock.patch('elastalert.outbox.time.time', return_value=2**32+60):
+            ea.outbox.drain(ea)
+        post.assert_called_once()
+        assert ea.writeback_es.index.call_count == 2
+        assert len({c.kwargs['id'] for c in ea.writeback_es.index.call_args_list}) == 1
+
+
+def test_429_does_not_stop_different_chat():
+    with mock.patch('requests.post', side_effect=[response(429), response()]):
+        with mock.patch('elastalert.telegram_limiter.time.monotonic', return_value=10):
+            with pytest.raises(RetryableAlertException):
+                sender().alert([{}])
+        with mock.patch('elastalert.telegram_limiter.time.monotonic', return_value=11):
+            sender(telegram_room_id='other').alert([{}])
+
+
+def test_next_aggregate_page_omits_parent(ea):
+    ea.find_recent_pending_alerts = mock.Mock(return_value=[pending_document(ea, delivery_page=1)])
+    ea.get_aggregated_matches = mock.Mock(return_value=[{'_id': 'c', '_source': {'match_body': {'child': 1}}}])
+    ea.alert = mock.Mock(return_value=True)
+    ea.send_pending_alerts()
+    assert ea.alert.call_args.args[0] == [{'child': 1}]
