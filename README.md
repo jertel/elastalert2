@@ -1,48 +1,53 @@
-# ElastAlert 2
+# ElastAlert3 1.1
 
-ElastAlert 2 is a standalone software tool for alerting on anomalies, spikes, or other patterns of interest from data in [Elasticsearch][10] and [OpenSearch][9].
+**English** · [Русский](README.ru.md) · [Original ElastAlert 2 README](README.upstream.md)
 
-ElastAlert 2 is backwards compatible with the original [ElastAlert][0] rules.
+ElastAlert3 is a fork of [ElastAlert 2](https://github.com/jertel/elastalert2) focused on Telegram delivery. It uses the same rule engine to find events in Elasticsearch or OpenSearch. Version 1.1 adds an optional SQLite queue so a rule can hand off an alert before contacting Telegram.
 
-![CI Workflow](https://github.com/jertel/elastalert/workflows/master_build_test/badge.svg)
+If Telegram asks a chat to wait 42 seconds, the sender records the delay and keeps that chat's oldest message first. Other chats remain eligible. With the queue on persistent storage, restarting the container preserves both the message and the delay.
 
-## Docker and Kubernetes
+## What changed
 
-ElastAlert 2 is well-suited to being run as a microservice, and is available
-as an image on [Docker Hub][2] and on [GitHub Container Registry][11]. For more instructions on how to
-configure and run ElastAlert 2 using Docker, see [here][8].
+The comparison uses [the original code at 0558084](https://github.com/jertel/elastalert2/tree/0558084) and [the changes through 1.1](https://github.com/ildarmf/elastalert2/compare/0558084...a7f3e67).
 
-A [Helm chart][7] is also included for easy configuration as a Kubernetes deployment. 
+| Area | ElastAlert 2 at the baseline | ElastAlert3 1.1 |
+| --- | --- | --- |
+| Sending | The rule worker calls Telegram directly. Failed alerts can be retried from Elasticsearch. | With the outbox enabled, a scheduled job sends queued messages in alert-time order per bot and chat. |
+| Rate limits | No shared Telegram pacing or handling of the requested delay. | Rules in one process share bot and chat limits. HTTP 429 uses JSON `retry_after`, then the `Retry-After` header if absent, with a fallback delay. |
+| Network failures | No explicit connect or read timeout. | Separate timeouts. Network errors, HTTP 408, 425 and 5xx trigger retries. Permanent rejections such as 400 and 403 are recorded. |
+| Confirmation | HTTP success could hide an invalid response. | Only HTTP 200 with JSON `ok: true` confirms delivery. A proxy login page triggers a retry. |
+| Multiple destinations | A successful channel could mask another channel's failure. | Telegram has its own queue when enabled. The Elasticsearch retry path tracks which senders to retry. |
+| Writeback | A failed result write could lead to another send. | Once SQLite stores the acknowledgement, only the Elasticsearch write is retried, using stable document IDs. |
 
-## Documentation
+Long HTML messages are converted to shortened plain text to avoid splitting tags. Telegram errors omit raw URLs and response bodies. Default logs include timestamps. Aggregate delivery releases the aggregation lock before sending, keeps pending documents on failed persistence and skips the parent on later pages. The EQL and ES|QL checks now accept ordinary searches with a list of filters.
 
-Documentation, including an FAQ, for ElastAlert 2 can be found on [readthedocs.com][3]. This is the place to start if you're not familiar with ElastAlert 2 at all.
+## Enable the outbox
 
-The full list of platforms that ElastAlert 2 can fire alerts into can be found [in the documentation][4].
+Add these global settings to `config.yaml`. Mount the parent directory on persistent storage writable by the service account. Omit `telegram_outbox_path` to keep direct delivery.
 
-## Contributing
+```yaml
+telegram_outbox_path: /var/lib/elastalert/telegram.sqlite3
+delivery_retry_interval: 5
+delivery_retry_batch_size: 100
+```
 
-Please see our [contributing guidelines][6].
+The last two settings control the Elasticsearch pending scan in seconds and documents. The SQLite worker runs separately every second. The following optional Telegram rule settings show defaults in seconds.
 
-## Security
+```yaml
+telegram_connect_timeout: 5
+telegram_read_timeout: 15
+telegram_retry_backoff: 10
+telegram_bot_interval: 0.05
+telegram_chat_interval: 3.1
+```
 
-See our [security policy][13] for reporting urgent vulnerabilities.
+For an existing Elasticsearch 7 or 8 writeback index, check that `retry_at` is a date and `delivery_failed_permanently` is a boolean before upgrading. New indices include both mappings. See [delivery settings](docs/source/alerts.rst) and [regression tests](tests/delivery_test.py).
 
-## License
+## Operations and limits
 
-ElastAlert 2 is licensed under the [Apache License, Version 2.0][5].
+- Use one sender per database. Limits are local to a process. Protect the volume because it stores rendered messages and event data.
+- SQLite jobs do not expire with Elasticsearch's `alert_time_limit`. Monitor disk space and drain the queue before removing rules, changing bot credentials or rolling back. A missing destination can block later messages in that chat.
+- A skipped scheduler tick means the preceding run is still active. Check queue depth and oldest message age over time. With Prometheus enabled, use `elastalert_telegram_pending`, `elastalert_telegram_oldest_seconds` and `elastalert_telegram_delivery_total` by `result`.
+- Final writeback includes `retry_count`, `last_attempt_at` and `last_error`. A timeout after Telegram accepted a message or a crash before SQLite records the acknowledgement can still cause duplicates.
 
-[0]: https://github.com/YelpArchive/elastalert
-[1]: https://github.com/jertel/elastalert2/blob/master/examples/config.yaml.example
-[2]: https://hub.docker.com/r/jertel/elastalert2
-[3]: https://elastalert2.readthedocs.io/
-[4]: https://elastalert2.readthedocs.io/en/latest/alerts.html#alert-types
-[5]: https://www.apache.org/licenses/LICENSE-2.0
-[6]: https://github.com/jertel/elastalert2/blob/master/CONTRIBUTING.md
-[7]: https://github.com/jertel/elastalert2/tree/master/chart/elastalert2
-[8]: https://elastalert2.readthedocs.io/en/latest/running_elastalert.html
-[9]: https://opensearch.org/
-[10]: https://github.com/elastic/elasticsearch
-[11]: https://github.com/jertel/elastalert2/pkgs/container/elastalert2%2Felastalert2
-[12]: https://elastalert2.readthedocs.io/en/latest/recipes/faq.html#does-elastalert-2-support-elasticsearch-8
-[13]: https://github.com/jertel/elastalert2/blob/master/SECURITY.md
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache License 2.0](LICENSE)
