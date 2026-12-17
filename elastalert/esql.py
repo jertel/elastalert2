@@ -21,7 +21,7 @@ def format_request(body):
         return None
     
     filt = query_bool.get('filter')
-    if not filt:
+    if not isinstance(filt, dict):
         return None
     
     filter_bool = filt.get('bool')

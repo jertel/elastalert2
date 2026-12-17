@@ -70,6 +70,9 @@ class TelegramAlerter(Alerter):
             return self.retry_backoff
 
     def alert(self, matches):
+        self.send_payload(self.render_payload(matches))
+
+    def render_payload(self, matches):
         if self.telegram_parse_mode != 'html':
             body = '⚠ *%s* ⚠ ```\n' % self.create_title(matches)
         else:
@@ -99,6 +102,9 @@ class TelegramAlerter(Alerter):
         }
         if parse_mode is None:
             payload.pop('parse_mode')
+        return payload
+
+    def send_payload(self, payload):
         proxies = {'https': self.telegram_proxy} if self.telegram_proxy else None
         auth = HTTPProxyAuth(self.telegram_proxy_login, self.telegram_proxy_password) if self.telegram_proxy_login else None
         telegram_limiter.reserve(self.bot_key, self.telegram_room_id, self.bot_interval, self.chat_interval)
@@ -122,14 +128,16 @@ class TelegramAlerter(Alerter):
                 delay = self._retry_after(data, response)
                 telegram_limiter.defer(self.bot_key, self.telegram_room_id, delay)
                 raise RetryableAlertException('Telegram rate limited delivery (429)', delay)
-            if response.status_code in range(500, 600) or code in range(500, 600):
+            if response.status_code in (408, 425) or code in (408, 425) or response.status_code >= 500 or code >= 500:
                 telegram_limiter.defer(self.bot_key, self.telegram_room_id, self.retry_backoff)
                 raise RetryableAlertException('Telegram server error; delivery scheduled for retry', self.retry_backoff)
             # No raw URLs, response bodies or request exception strings: these
             # can contain the bot token or proxy credentials.
             if response.status_code in range(300, 500) or data.get('ok') is False:
                 raise PermanentAlertException('Telegram rejected delivery (HTTP/API status %s)' % code)
-            response.raise_for_status()
+            if response.status_code != 200 or data.get('ok') is not True:
+                telegram_limiter.defer(self.bot_key, self.telegram_room_id, self.retry_backoff)
+                raise RetryableAlertException('Telegram delivery unconfirmed', self.retry_backoff)
         except RequestException as exc:
             telegram_limiter.defer(self.bot_key, self.telegram_room_id, self.retry_backoff)
             raise RetryableAlertException('Telegram network failure (%s)' % type(exc).__name__, self.retry_backoff) from None

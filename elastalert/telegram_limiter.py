@@ -30,11 +30,9 @@ class TelegramLimiter:
             self.chat_due[chat_key] = now + chat_interval
 
     def defer(self, bot, chat, seconds):
-        # 429 does not tell us reliably which limit was exceeded; cool down
-        # the entire bot as well as this chat to avoid extending the flood.
+        # A single busy chat must not stop unrelated chats. Keep global pacing.
         due = time.monotonic() + seconds
         with self.lock:
-            self.bot_due[bot] = max(self.bot_due.get(bot, due), due)
             key = bot, str(chat)
             self.chat_due[key] = max(self.chat_due.get(key, due), due)
 
