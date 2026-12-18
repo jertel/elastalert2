@@ -1,3 +1,9 @@
+# ElastAlert3 1.2
+
+- Add `elastalert-queue status` and `purge` with rule and age filters, preview mode and protection for active sends.
+- Add optional per-rule `telegram_outbox_max_age` and the `elastalert_telegram_expired_total` metric.
+- Upgrade existing SQLite outboxes in place on startup. Automatic expiry is disabled by default.
+
 # 2.TBD.TBD
 
 ## Breaking changes

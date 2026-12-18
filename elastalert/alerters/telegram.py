@@ -38,12 +38,26 @@ class TelegramAlerter(Alerter):
         self.telegram_proxy_password = self.rule.get('telegram_proxy_pass')
         self.telegram_parse_mode = self.rule.get('telegram_parse_mode', 'markdown')
         self.telegram_thread_id = self.rule.get('telegram_thread_id')
+        self.outbox_max_age = self._max_age(self.rule.get('telegram_outbox_max_age'))
         self.connect_timeout = self._positive('telegram_connect_timeout', 5)
         self.read_timeout = self._positive('telegram_read_timeout', 15)
         self.retry_backoff = self._positive('telegram_retry_backoff', 10)
         self.bot_interval = self._positive('telegram_bot_interval', 0.05)
         self.chat_interval = self._positive('telegram_chat_interval', 3.1)
         self.bot_key = telegram_limiter.bot_key(self.telegram_api_url.lower(), self.telegram_bot_token)
+
+    @staticmethod
+    def _max_age(value):
+        if value is None:
+            return None
+        units = {'days': 86400, 'hours': 3600, 'minutes': 60, 'seconds': 1}
+        if (not isinstance(value, dict) or not value or
+                any(k not in units or type(v) is not int or v <= 0 for k, v in value.items())):
+            raise EAException('telegram_outbox_max_age requires positive integer days, hours, minutes or seconds, or null')
+        seconds = sum(units[k] * v for k, v in value.items())
+        if seconds > 86400 * 999999999:
+            raise EAException('telegram_outbox_max_age is too large')
+        return seconds
 
     def _positive(self, name, default):
         try:

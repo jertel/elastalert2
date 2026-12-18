@@ -2443,7 +2443,7 @@ For a single sender, set ``telegram_outbox_path`` to a writable SQLite file
 on a persistent private volume. The queue stores rendered messages and event
 data. Allow one consumer per file. Each chat sends its oldest message first,
 including after restart. A 429 pauses that chat. Other chats retain normal
-bot pacing. New queued messages have no age expiry. Monitor disk space,
+bot pacing. Queued messages have no age expiry by default. Monitor disk space,
 ``elastalert_telegram_pending``, ``elastalert_telegram_oldest_seconds`` and
 ``elastalert_telegram_delivery_total`` on the optional Prometheus endpoint.
 Drain before changing bot credentials or removing a rule. The final delivery
@@ -2453,6 +2453,24 @@ cause repeats. The Elasticsearch pending scan runs every five seconds by
 default (``delivery_retry_interval``).
 
 
+
+Set ``telegram_outbox_max_age`` in a Telegram rule to expire pending SQLite
+messages by original alert time, including retries. Use positive integer
+``days``, ``hours``, ``minutes`` or ``seconds``. For example::
+
+    telegram_outbox_max_age:
+      minutes: 30
+
+The current policy covers the existing backlog for the active rule and
+destination. Set the rule value to ``null`` to override a global limit and
+retain messages indefinitely. The default is unlimited. Automatic removals
+increment ``elastalert_telegram_expired_total``.
+
+Run ``elastalert-queue status`` from the directory containing config.yaml.
+Preview deletions with ``elastalert-queue purge --rule app-errors --older-than 30m --dry-run``.
+Remove ``--dry-run`` to delete matching waiting messages permanently.
+Use ``--all`` alone to select every rule. Active sends, sent and failed
+results, cooldowns and Elasticsearch documents are preserved.
 
 Example usage::
 

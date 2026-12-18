@@ -16,6 +16,7 @@ from elastalert.util import dt_to_ts, elastalert_logger as log, ts_now, ts_to_dt
 
 DEPTH = Gauge('elastalert_telegram_pending', 'Messages waiting for Telegram')
 AGE = Gauge('elastalert_telegram_oldest_seconds', 'Age of oldest pending message')
+EXPIRED = Counter('elastalert_telegram_expired', 'Pending messages dropped by rule age limits')
 RESULT = Counter('elastalert_telegram_delivery', 'Telegram delivery attempts', ['result'])
 
 
@@ -34,8 +35,16 @@ class Outbox:
                     attempts INTEGER DEFAULT 0, last_error TEXT, last_attempt_at TEXT,
                     due REAL DEFAULT 0);
                 CREATE INDEX IF NOT EXISTS fifo ON jobs(status,route,created,seq);
+                CREATE INDEX IF NOT EXISTS expiry ON jobs(status,rule,route,created);
                 CREATE TABLE IF NOT EXISTS cooldown(route TEXT PRIMARY KEY, until REAL);
             """)
+
+            # Upgrade 1.1 in place. Only one worker owns this database, so
+            # claims left by a terminated worker are retryable on startup.
+            if 'in_flight' not in {col['name'] for col in db.execute('PRAGMA table_info(jobs)')}:
+                db.execute('ALTER TABLE jobs ADD COLUMN in_flight INTEGER NOT NULL DEFAULT 0')
+            with db:
+                db.execute('UPDATE jobs SET in_flight=0 WHERE in_flight=1')
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -51,14 +60,29 @@ class Outbox:
                         ts_to_dt(documents[0]['alert_time']).timestamp(),
                         json.dumps(payload, cls=DateTimeEncoder), json.dumps(documents, cls=DateTimeEncoder)))
 
+    @staticmethod
+    def expire(db, senders):
+        now = time.time()
+        for (rule, route), sender in senders.items():
+            if sender.outbox_max_age is None:
+                continue
+            with db:
+                count = db.execute('''DELETE FROM jobs WHERE status='pending' AND in_flight=0
+                                      AND rule=? AND route=? AND created<=?''',
+                                   (rule, route, now - sender.outbox_max_age)).rowcount
+            if count:
+                EXPIRED.inc(count)
+                log.info('Expired %d pending Telegram messages for rule %s', count, rule)
+
     def drain(self, runner, limit=100):
         senders = {(rule['name'], destination(sender)): sender
                    for rule in runner.rules for sender in rule['alert'] if isinstance(sender, TelegramAlerter)}
         with closing(self.connect()) as db:
+            self.expire(db, senders)
             # One head per chat. Never skip a blocked head to send newer messages.
             heads = db.execute("""
                 SELECT j.* FROM jobs j LEFT JOIN cooldown c ON j.route=c.route
-                WHERE j.status='pending' AND j.due<=? AND coalesce(c.until,0)<=?
+                WHERE j.status='pending' AND j.in_flight=0 AND j.due<=? AND coalesce(c.until,0)<=?
                 AND j.seq=(SELECT seq FROM jobs WHERE status='pending' AND route=j.route
                            ORDER BY created,seq LIMIT 1)
                 ORDER BY j.created,j.seq LIMIT ?""", (time.time(), time.time(), limit)).fetchall()
@@ -67,9 +91,26 @@ class Outbox:
                 if sender is None:
                     log.error('No matching Telegram destination for queued rule %s', row['rule'])
                     with db:
-                        db.execute("UPDATE jobs SET due=? WHERE seq=?", (time.time()+60, row['seq']))
+                        db.execute("UPDATE jobs SET due=? WHERE id=?", (time.time()+60, row['id']))
                     continue
-                self.deliver(db, row, sender)
+                # A purge can run after SELECT. Claim by stable ID, since a
+                # deleted SQLite sequence number may already have been reused.
+                with db:
+                    claimed = db.execute('''UPDATE jobs SET in_flight=1
+                                            WHERE id=? AND status='pending' AND in_flight=0''', (row['id'],))
+                if not claimed.rowcount:
+                    continue
+                try:
+                    # Previous network requests in this batch can take seconds.
+                    if sender.outbox_max_age is not None and row['created'] + sender.outbox_max_age <= time.time():
+                        with db:
+                            db.execute('DELETE FROM jobs WHERE id=?', (row['id'],))
+                        EXPIRED.inc()
+                        continue
+                    self.deliver(db, row, sender)
+                finally:
+                    with db:
+                        db.execute('UPDATE jobs SET in_flight=0 WHERE id=? AND in_flight=1', (row['id'],))
             self.flush(db, runner, limit)
             count, oldest = db.execute("SELECT count(*),min(created) FROM jobs WHERE status='pending'").fetchone()
             DEPTH.set(count)
@@ -93,7 +134,7 @@ class Outbox:
         due = time.time() + delay
         with db:
             db.execute("INSERT OR REPLACE INTO cooldown VALUES(?,?)", (row['route'], due))
-            db.execute("""UPDATE jobs SET status=?, attempts=attempts+1, last_attempt_at=?,
+            db.execute("""UPDATE jobs SET status=?, in_flight=0, attempts=attempts+1, last_attempt_at=?,
                           last_error=coalesce(?,last_error), due=? WHERE seq=?""",
                        (status, attempted, error, due, row['seq']))
         RESULT.labels('429' if error and '(429)' in error else status).inc()

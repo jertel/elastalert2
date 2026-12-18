@@ -900,6 +900,17 @@ properties:
   stomp_destination: {type: string}
 
   ### Telegram
+  telegram_outbox_max_age:
+    anyOf:
+      - {type: 'null'}
+      - type: object
+        minProperties: 1
+        additionalProperties: false
+        properties:
+          days: {type: integer, minimum: 1}
+          hours: {type: integer, minimum: 1}
+          minutes: {type: integer, minimum: 1}
+          seconds: {type: integer, minimum: 1}
   telegram_bot_token: {type: string}
   telegram_room_id: {type: string}
   telegram_api_url: {type: string}
