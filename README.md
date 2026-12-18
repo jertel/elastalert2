@@ -1,6 +1,6 @@
 # ElastAlert3 1.2
 
-**English** · [Русский](README.ru.md) · [Original ElastAlert 2 README](README.upstream.md)
+**English** · [Changelog](CHANGELOG.md) · [Русский](README.ru.md) · [Original ElastAlert 2 README](README.upstream.md)
 
 ElastAlert3 is a fork of [ElastAlert 2](https://github.com/jertel/elastalert2) focused on Telegram delivery. It uses the same rule engine to find events in Elasticsearch or OpenSearch. Version 1.1 adds an optional SQLite queue so a rule can hand off an alert before contacting Telegram.
 

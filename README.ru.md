@@ -1,6 +1,6 @@
 # ElastAlert3 1.2
 
-[English](README.md) · **Русский** · [Исходный README ElastAlert 2](README.upstream.md)
+[English](README.md) · **Русский** · [Журнал изменений](CHANGELOG.ru.md) · [Исходный README ElastAlert 2](README.upstream.md)
 
 ElastAlert3 — форк [ElastAlert 2](https://github.com/jertel/elastalert2) с доработками доставки в Telegram. Поиск событий в Elasticsearch и OpenSearch работает по прежним правилам. В версии 1.1 можно включить очередь SQLite. Тогда правило сохраняет уведомление на диске, а отправкой занимается отдельная задача.
 

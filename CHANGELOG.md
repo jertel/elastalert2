@@ -1,8 +1,66 @@
-# ElastAlert3 1.2
+# ElastAlert3 changelog
 
-- Add `elastalert-queue status` and `purge` with rule and age filters, preview mode and protection for active sends.
-- Add optional per-rule `telegram_outbox_max_age` and the `elastalert_telegram_expired_total` metric.
-- Upgrade existing SQLite outboxes in place on startup. Automatic expiry is disabled by default.
+**English** · [Русский](CHANGELOG.ru.md) · [README](README.md)
+
+These versions refer to the ElastAlert3 fork. Dates show when the code was merged into the fork's master branch. The original ElastAlert 2 history follows below.
+
+## Unreleased
+
+No changes yet.
+
+## 1.2 · Queue management and optional expiry
+
+Merged 2026-12-18 · [PR #4](https://github.com/ildarmf/elastalert2/pull/4) · [Changes since 1.1](https://github.com/ildarmf/elastalert2/compare/a7f3e67...064e944)
+
+### Added
+
+- Inspect the queue by rule and delivery status with `elastalert-queue status`. The output includes the age of the oldest message in each group.
+- Clear waiting messages without stopping the sender. Filter by exact rule name, age, or both. Preview the selection by adding `--dry-run` to the same command. Use `--all` explicitly to select every rule. Active sends, completed results and chat cooldowns are preserved.
+- Set `telegram_outbox_max_age` per rule or globally. Use `null` on a rule to override a global limit. The Prometheus counter `elastalert_telegram_expired_total` tracks automatic removals.
+
+### Upgrade notes
+
+**Automatic expiry is off by default.** Start 1.2 once with the existing SQLite volume to upgrade the schema before running the CLI. Enabling expiry also affects queued messages. Age is measured from the original alert time, including retries and Telegram cooldowns.
+
+## 1.1 · Persistent Telegram delivery
+
+Merged 2026-12-17 · [PR #2](https://github.com/ildarmf/elastalert2/pull/2) · [Changes since 1.0](https://github.com/ildarmf/elastalert2/compare/99c93a0...a7f3e67) · [Bilingual documentation in PR #3](https://github.com/ildarmf/elastalert2/pull/3)
+
+### Added
+
+- Enable the SQLite outbox with `telegram_outbox_path`. Each bot and chat sends its oldest alert first. Waiting messages and cooldowns survive restarts on persistent storage.
+- Monitor queue depth, oldest message age and delivery results through Prometheus. Delivery records include `retry_count`, `last_attempt_at` and `last_error`. Default logs include timestamps.
+
+### Changed and fixed
+
+- A 429 pauses the affected chat while other chats retain normal bot pacing. The default Elasticsearch pending scan interval changed from one to five seconds.
+- Require HTTP 200 and JSON `ok: true` for confirmation. Retry HTTP 408 and 425. Once SQLite records a successful delivery, a writeback failure retries only the Elasticsearch write.
+- Track failed destinations separately so one successful channel cannot mask another channel's retry. Avoid repeating the parent alert on later aggregate pages.
+- Fix the pending worker crash when EQL and ES|QL checks encounter a list of filters.
+
+### Upgrade notes
+
+Direct delivery remains the default. Use one consumer per SQLite file and protect the volume because it stores messages and event data. A lost response or a crash before saving Telegram's acknowledgement can still cause duplicates.
+
+## 1.0 · Telegram timeouts and retries
+
+Merged 2026-12-17 · [PR #1](https://github.com/ildarmf/elastalert2/pull/1) · [Changes from ElastAlert 2](https://github.com/ildarmf/elastalert2/compare/0558084...99c93a0)
+
+### Added and fixed
+
+- Set Telegram connect and read timeouts to 5 and 15 seconds by default. Share bot and chat pacing across rules in one process. Honor `retry_after` on HTTP 429. In 1.0 the cooldown applied to the entire bot.
+- Store retry deadlines in Elasticsearch and mark permanent failures to stop automatic retries. Release the aggregation lock before sending and retain pending documents if saving the retry fails.
+- Omit raw URLs and response bodies from Telegram delivery errors. Convert oversized HTML messages to shortened plain text.
+
+### Upgrade notes
+
+Existing Elasticsearch 7 and 8 writeback indices need `retry_at` mapped as `date` and `delivery_failed_permanently` as `boolean`. New indices include both fields.
+
+---
+
+## Original ElastAlert 2 changelog
+
+The entries below are inherited from upstream and use its version numbers.
 
 # 2.TBD.TBD
 
