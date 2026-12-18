@@ -30,6 +30,7 @@ setup(
     ],
     entry_points={
         'console_scripts': ['elastalert-create-index=elastalert.create_index:main',
+                            'elastalert-queue=elastalert.queue_cli:main',
                             'elastalert-test-rule=elastalert.test_rule:main',
                             'elastalert=elastalert.elastalert:main']},
     packages=find_packages(exclude=["tests"]),

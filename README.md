@@ -1,10 +1,50 @@
-# ElastAlert3 1.1
+# ElastAlert3 1.2
 
 **English** · [Русский](README.ru.md) · [Original ElastAlert 2 README](README.upstream.md)
 
 ElastAlert3 is a fork of [ElastAlert 2](https://github.com/jertel/elastalert2) focused on Telegram delivery. It uses the same rule engine to find events in Elasticsearch or OpenSearch. Version 1.1 adds an optional SQLite queue so a rule can hand off an alert before contacting Telegram.
 
 If Telegram asks a chat to wait 42 seconds, the sender records the delay and keeps that chat's oldest message first. Other chats remain eligible. With the queue on persistent storage, restarting the container preserves both the message and the delay.
+
+## Queue management in 1.2
+
+Run these commands in the service working directory. In Docker, use
+`docker exec elastalert elastalert-queue status` with the actual container name.
+By default the CLI reads `telegram_outbox_path` from `./config.yaml`. To select
+another file use `elastalert-queue --config /path/config.yaml status` or
+`elastalert-queue --db /path/telegram.sqlite3 status`.
+
+```bash
+elastalert-queue status
+elastalert-queue status --rule app-errors
+elastalert-queue purge --rule app-errors --older-than 30m --dry-run
+elastalert-queue purge --rule app-errors --older-than 30m
+elastalert-queue purge --all --dry-run
+```
+
+**Deleting messages is irreversible.** Preview the selection with `--dry-run`.
+Use the exact rule name, an age (`s`, `m`, `h`, `d`), or both. Running
+`purge --all` without the preview flag deletes waiting messages for **all
+rules**, including security alerts. Purging leaves active sends, completed
+results, chat cooldowns and Elasticsearch documents intact. A preview is a
+snapshot. New messages may arrive and existing ones may be sent before deletion.
+
+To discard stale notifications automatically, add this to an individual rule
+with the SQLite outbox enabled.
+
+```yaml
+telegram_outbox_max_age:
+  minutes: 30
+```
+
+Expiry is off by default. Use positive whole seconds, minutes, hours or days.
+A global value in `config.yaml` applies to rules that omit the option. Set
+`telegram_outbox_max_age: null` in a rule to keep it indefinitely.
+Changes apply to the existing backlog on the next worker pass for the loaded
+rule and destination. Age starts at the original alert time, including time
+spent waiting for retries. Expiry also runs during a 429 cooldown. The metric
+`elastalert_telegram_expired_total` counts automatically discarded messages.
+Start 1.2 once to upgrade an existing 1.1 database before using the CLI.
 
 ## What changed
 
