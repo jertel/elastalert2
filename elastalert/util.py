@@ -73,7 +73,7 @@ def _find_es_dict_by_key(lookup_dict: dict, term: str, string_multi_field_name: 
         # foo[3]bar[1]baz is recursively checked as
         # _find_es_dict_by_key(lookup_dict['foo'][3], 'bar[1]baz')
 
-        m = re.search(r'(.+?)\[(\d)\](.*)', root)
+        m = re.search(r'(.+?)\[(\d+)\](.*)', root)
         value_index = None
         child_components = []
         if m:
@@ -83,6 +83,13 @@ def _find_es_dict_by_key(lookup_dict: dict, term: str, string_multi_field_name: 
                 child_components.append(m.group(3))
 
         if root in lookup_dict:
+            if value_index is not None:
+                try:
+                    lookup_dict[root][value_index]
+                except (IndexError, KeyError, TypeError):
+                    # The array has no such element, or the field is not an array in this document
+                    return {}, None
+
             child_components.extend(subkeys[i:])
 
             # Pursue 'keyword' (if present) as a literal required fieldname
