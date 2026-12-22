@@ -767,3 +767,52 @@ def test_load_options_esql_limit(rule_limit, conf_limit, expected):
         test_rule_copy['max_query_size'] = rule_limit
     rules_loader.load_options(test_rule_copy, test_config_copy, 'filename.yaml')
     assert test_rule_copy['filter'] == [{'esql': expected}, {'term': {'key': 'value'}}]
+
+
+@pytest.mark.parametrize('rule_value, conf_value, expected', [
+    (None, None, None),
+    (None, 60.0, 60.0),
+    (30, 60.0, 30),
+    (31536000, 60.0, 31536000),
+    (0, 60.0, 0),
+    ('run_every', 60.0, 'run_every'),
+    (None, 'run_every', 'run_every'),
+])
+def test_load_options_silence_check_interval(rule_value, conf_value, expected):
+    test_config_copy = copy.deepcopy(test_config)
+    if conf_value is not None:
+        test_config_copy['silence_check_interval'] = conf_value
+    rules_loader = FileRulesLoader(test_config_copy)
+    test_rule_copy = copy.deepcopy(test_rule)
+    if rule_value is not None:
+        test_rule_copy['silence_check_interval'] = rule_value
+    rules_loader.load_options(test_rule_copy, test_config_copy, 'filename.yaml')
+    assert test_rule_copy.get('silence_check_interval') == expected
+
+
+@pytest.mark.parametrize('value', ['lots', '30', True, -1, float('nan'), float('inf'), 31536001])
+def test_load_options_silence_check_interval_error(value):
+    rules_loader = FileRulesLoader(copy.deepcopy(test_config))
+    test_rule_copy = copy.deepcopy(test_rule)
+    test_rule_copy['silence_check_interval'] = value
+    with pytest.raises(EAException):
+        rules_loader.load_options(test_rule_copy, test_config, 'filename.yaml')
+
+
+@pytest.mark.parametrize('value', [0, 64, 1000])
+def test_load_options_es_pool_maxsize(value):
+    rules_loader = FileRulesLoader(copy.deepcopy(test_config))
+    test_rule_copy = copy.deepcopy(test_rule)
+    test_rule_copy['es_pool_maxsize'] = value
+    rules_loader.load_options(test_rule_copy, test_config, 'filename.yaml')
+    assert test_rule_copy['es_pool_maxsize'] == value
+
+
+@pytest.mark.parametrize('value', ['50', True, 1.5, -1, 1001])
+def test_load_options_es_pool_maxsize_error(value):
+    # A rule's own client is built from the rule, so its value is checked like the one in config.yaml
+    rules_loader = FileRulesLoader(copy.deepcopy(test_config))
+    test_rule_copy = copy.deepcopy(test_rule)
+    test_rule_copy['es_pool_maxsize'] = value
+    with pytest.raises(EAException):
+        rules_loader.load_options(test_rule_copy, test_config, 'filename.yaml')

@@ -49,6 +49,12 @@ The environment variable ``ES_USE_SSL`` will override this field.
 
 ``es_conn_timeout``: Optional; sets timeout for connecting to and reading from ``es_host``; defaults to ``20``.
 
+``es_pool_maxsize``: Optional; the number of idle connections each Elasticsearch client keeps open per host. Without it
+the limit is 10: when more requests than that run at once, the extra connections are closed after use (logged as
+``Connection pool is full, discarding connection``) and later requests open new ones. Every rule shares one client for
+silences and alert records, so when ``max_threads`` is above 10, set this to at least ``max_threads``. At most
+``1000``: each client sets aside room for this many connections, and every rule has a client of its own.
+
 ``rules_loader``: Optional; sets the loader class to be used by ElastAlert 2 to retrieve rules and hashes.
 Defaults to ``FileRulesLoader`` if not set.
 
@@ -75,6 +81,42 @@ using the size of ``max_query_size`` through the set amount of pages, when ``max
 ``max_scrolling_count``: The maximum amount of pages to scroll through. The default is ``990``, to avoid a stack overflow error due to Python's stack limit of 1000. For example, if this value is set to ``5`` and the ``max_query_size`` is set to ``10000`` then ``50000`` documents will be downloaded at most.
 
 ``max_threads``: The maximum number of concurrent threads available to process scheduled rules. Large numbers of long-running rules may require this value be increased, though this could overload the Elasticsearch cluster if too many complex queries are running concurrently. Default is 10.
+
+``silence_check_interval``: Optional; the number of seconds, at most ``31536000`` (one year), ElastAlert 2 trusts a
+lookup that found no silence for a rule or query key, or ``run_every`` to use each rule's own ``run_every``. Without it,
+each match that ``realert`` has not already silenced costs two searches of the silence index. With it, a silence created
+by another process, such as ``elastalert --silence``, can take up to this long, plus one run of the rule, to take
+effect; silences ElastAlert 2 writes itself take effect at once. A rule can set its own ``silence_check_interval``. How
+many lookups are remembered is limited by ``silence_check_cache_size``. The default, ``0``, searches the silence index
+for every match.
+
+``silence_check_cache_size``: Optional; the most lookups that found no silence ElastAlert 2 remembers for
+``silence_check_interval``; defaults to ``100000``, which takes about 20 MB. Each rule uses one, plus one for each
+``query_key`` value it sees within the interval, or one more if it has no ``query_key``. Lookups older than the interval
+are forgotten first. When more lookups than this are still within their interval, new ones are not remembered: those
+rules and query key values are searched on every match until older lookups expire, and a warning is logged once.
+
+``writeback_batch_lines``: Optional; when set, the alert records written while a rule runs are sent to the writeback
+index in bulk requests of up to this many records, instead of one request per alert. All of a run's alert records are
+sent before the run is recorded as complete. A record the bulk request rejects, or every record of a bulk request that
+fails, is written again on its own. Each record gets its ``_id`` when it is queued, so a record the cluster had already
+stored is replaced, not duplicated. Aggregated alerts are always written one at a time. The default, ``0``, writes each
+alert record as it is created.
+
+``writeback_batch_lines`` can be at most ``1000``; ``100`` to ``500`` is recommended. Each running rule holds up to
+this many alert records in memory until they are sent, and a larger batch loses more records when ElastAlert 2 stops
+in the middle of a rule run (see below), while bulk requests of more than a few hundred records save little more.
+
+Records still queued when ElastAlert 2 stops in the middle of a rule run are lost: up to ``writeback_batch_lines``
+minus one for each rule running at the time. These include the records of alerts that failed to send
+(``alert_sent: false``), which ElastAlert 2 would otherwise retry. When the rule uses ``realert``, the alert's silence
+has already been written, so after a restart the alert is neither retried nor sent again. ElastAlert 2 exits at once on
+SIGINT and does not handle SIGTERM, so besides a crash or ``kill -9``, a rule run still going when ElastAlert 2 is
+stopped with Ctrl+C, ``docker stop`` or a Kubernetes pod restart loses its queued records too.
+
+Batching does not help while the writeback cluster is failing. After a bulk request fails, each of its records is
+written on its own, each waiting up to ``es_conn_timeout`` and, with ``notify_all_errors``, sending its own error
+notification, as without batching; the failed bulk request adds its own wait before them.
 
 ``scroll_keepalive``: The maximum time (formatted in `Time Units <https://www.elastic.co/guide/en/elasticsearch/reference/current/common-options.html#time-units>`_) the scrolling context should be kept alive. Avoid using high values as it abuses resources in Elasticsearch, but be mindful to allow sufficient time to finish processing all the results.
 

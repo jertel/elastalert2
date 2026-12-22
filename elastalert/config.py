@@ -7,9 +7,13 @@ import math
 from envparse import Env
 
 from elastalert import loaders
+from elastalert.util import check_number
+from elastalert.util import check_silence_check_interval
 from elastalert.util import EAException
 from elastalert.util import elastalert_logger
 from elastalert.util import get_module
+from elastalert.util import MAX_ES_POOL_MAXSIZE
+from elastalert.util import MAX_WRITEBACK_BATCH_LINES
 from elastalert.yaml import read_yaml
 
 # Required global (config.yaml) configuration options
@@ -106,6 +110,16 @@ def load_conf(args, defaults=None, overrides=None):
             conf['old_query_limit'] = datetime.timedelta(weeks=1)
     except (KeyError, TypeError) as e:
         raise EAException('Invalid time format used: %s' % e)
+
+    # Optional tuning for large rule sets; absent keeps the default behaviour. config.yaml has no schema,
+    # so these are the only checks its values get.
+    if 'silence_check_interval' in conf:
+        check_silence_check_interval(conf['silence_check_interval'])
+    for key, minimum, maximum in (('writeback_batch_lines', 0, MAX_WRITEBACK_BATCH_LINES),
+                                  ('es_pool_maxsize', 0, MAX_ES_POOL_MAXSIZE),
+                                  ('silence_check_cache_size', 1, None)):
+        if key in conf:
+            check_number(key, conf[key], minimum, maximum, whole=True)
 
     # Initialise the rule loader and load each rule configuration
     rules_loader_class = loader_mapping.get(conf['rules_loader']) or get_module(conf['rules_loader'])
