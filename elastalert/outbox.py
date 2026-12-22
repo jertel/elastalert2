@@ -6,7 +6,7 @@ import time
 import uuid
 from contextlib import closing
 
-from elasticsearch.exceptions import ElasticsearchException
+from elasticsearch.exceptions import ElasticsearchException, RequestError
 from prometheus_client import Counter, Gauge
 
 from elastalert.alerts import DateTimeEncoder
@@ -114,7 +114,15 @@ class Outbox:
                         doc['alert_exception'] = row['last_error']
                     index = runner.writeback_es.resolve_writeback_index(runner.writeback_index, 'elastalert')
                     runner.writeback_es.index(index=index, id='%s-%d' % (row['id'], i), body=doc)
-            except ElasticsearchException:
+            except ElasticsearchException as error:
+                if (isinstance(error, RequestError) and error.status_code == 400 and
+                        error.error in ('mapper_parsing_exception', 'document_parsing_exception',
+                                        'strict_dynamic_mapping_exception')):
+                    log.warning('Telegram result mapping rejected, retaining job %s: %s', row['id'], error.error)
+                    with db:
+                        db.execute("UPDATE jobs SET due=? WHERE id=? AND status!='pending'",
+                                   (time.time()+30, row['id']))
+                    continue
                 log.warning('Telegram result writeback unavailable, retaining job %s', row['id'])
                 with db:
                     db.execute("UPDATE jobs SET due=? WHERE status!='pending'", (time.time()+30,))
