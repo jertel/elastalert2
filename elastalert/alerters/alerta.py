@@ -41,10 +41,6 @@ class AlertaAlerter(Alerter):
         self.value = self.rule.get('alerta_value', '')
 
     def alert(self, matches):
-        # Override the resource if requested
-        if self.use_qk_as_resource and 'query_key' in self.rule and lookup_es_key(matches[0], self.rule['query_key']):
-            self.resource = lookup_es_key(matches[0], self.rule['query_key'])
-
         headers = {'content-type': 'application/json'}
         if self.api_key is not None:
             headers['Authorization'] = 'Key %s' % (self.rule['alerta_api_key'])
@@ -81,6 +77,10 @@ class AlertaAlerter(Alerter):
 
         # use the first match in the list for setting attributes
         match = matches[0]
+        # Override the resource if requested
+        resource = self.resource
+        if self.use_qk_as_resource and 'query_key' in self.rule and lookup_es_key(match, self.rule['query_key']):
+            resource = lookup_es_key(match, self.rule['query_key'])
         # Using default text and event title if not defined in rule
         alerta_text = self.rule['type'].get_match_str([match]) if self.text == '' else resolve_string(self.text, match, self.missing_text)
         alerta_event = self.create_default_title([match]) if self.event == '' else resolve_string(self.event, match, self.missing_text)
@@ -94,7 +94,7 @@ class AlertaAlerter(Alerter):
             createTime = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
         alerta_payload_dict = {
-            'resource': resolve_string(self.resource, match, self.missing_text),
+            'resource': resolve_string(resource, match, self.missing_text),
             'severity': resolve_string(self.severity, match),
             'timeout': self.timeout,
             'createTime': createTime,
