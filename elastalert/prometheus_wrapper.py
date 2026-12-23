@@ -1,4 +1,7 @@
 import prometheus_client
+from prometheus_client.core import GaugeMetricFamily
+
+from elastalert.util import ts_now
 
 
 class PrometheusWrapper:
@@ -23,6 +26,7 @@ class PrometheusWrapper:
         self.prom_alerts_not_sent = prometheus_client.Counter('elastalert_alerts_not_sent', 'Number of alerts not sent', ['rule_name'])
         self.prom_errors = prometheus_client.Counter('elastalert_errors', 'Number of errors for rule')
         self.prom_alerts_silenced = prometheus_client.Counter('elastalert_alerts_silenced', 'Number of silenced alerts', ['rule_name'])
+        prometheus_client.REGISTRY.register(SilenceCollector(client))
 
     def start(self):
         prometheus_client.start_http_server(port=self.prometheus_port, addr=self.prometheus_addr)
@@ -57,3 +61,18 @@ class PrometheusWrapper:
         finally:
             pass
         return res
+
+
+class SilenceCollector:
+    """ Reports, at each scrape, the rules that are silenced with --silence and when each silence ends. """
+
+    def __init__(self, client):
+        self.client = client
+
+    def collect(self):
+        metric = GaugeMetricFamily('elastalert_rule_silenced_until', 'Unix time when the silence ends', labels=['rule_name'])
+        for name in {rule['name'] for rule in self.client.rules}:
+            silence = self.client.silence_cache.get(name + '._silence')
+            if silence and silence[0] > ts_now():
+                metric.add_metric([name], silence[0].timestamp())
+        yield metric

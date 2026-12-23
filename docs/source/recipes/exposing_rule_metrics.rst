@@ -50,7 +50,7 @@ Find below all available metrics:
 +---------------------------------------+-----------------+---------------------------+---------------+
 | ``elastalert_time_taken_{unit}``      | Counter, Gauge  | Time taken in seconds     | ``rule_name`` |
 +---------------------------------------+-----------------+---------------------------+---------------+
-| ``elastalert_alerts_sent_{unir}``     | Counter, Gauge  | Number of alerts sent     | ``rule_name`` |
+| ``elastalert_alerts_sent_{unit}``     | Counter, Gauge  | Number of alerts sent     | ``rule_name`` |
 +---------------------------------------+-----------------+---------------------------+---------------+
 | ``elastalert_alerts_not_sent_{unit}`` | Counter, Gauge  | Number of alerts not sent | ``rule_name`` |
 +---------------------------------------+-----------------+---------------------------+---------------+
@@ -58,7 +58,11 @@ Find below all available metrics:
 +---------------------------------------+-----------------+---------------------------+---------------+
 | ``elastalert_errors_{unit}``          | Counter, Gauge  | Number of errors          |               |
 +---------------------------------------+-----------------+---------------------------+---------------+
+| ``elastalert_rule_silenced_until``    | Gauge           | Time the silence ends     | ``rule_name`` |
++---------------------------------------+-----------------+---------------------------+---------------+
 
+``elastalert_rule_silenced_until`` shows which rules are silenced with ``elastalert --silence``, and the Unix time when
+each silence ends. Rules that are not silenced have no value. A new silence appears once a match of the rule has made
+ElastAlert 2 look for it (see ``silence_check_interval``). To show the seconds each silence has left::
 
-
-
+    elastalert_rule_silenced_until - time()
