@@ -196,6 +196,8 @@ def test_looking_up_array_index_with_two_digits(ea):
     'objects[0]bars[1]',
     'object[0]foo',
     'number[0]',
+    'text[1]',
+    'text[10]',
     'null[0]foo',
 ])
 def test_looking_up_missing_array_elements(ea, term):
@@ -205,6 +207,7 @@ def test_looking_up_missing_array_elements(ea, term):
         'nested': {'foo': ['bar', 'baz']},
         'object': {'foo': 'bar'},
         'number': 5,
+        'text': 'maintenance',
         'null': None
     }
     assert lookup_es_key(record, term) is None

@@ -84,9 +84,8 @@ def _find_es_dict_by_key(lookup_dict: dict, term: str, string_multi_field_name: 
 
         if root in lookup_dict:
             if value_index is not None:
-                try:
-                    lookup_dict[root][value_index]
-                except (IndexError, KeyError, TypeError):
+                array = lookup_dict[root]
+                if not isinstance(array, list) or value_index >= len(array):
                     # The array has no such element, or the field is not an array in this document
                     return {}, None
 
