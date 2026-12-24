@@ -14,6 +14,8 @@
 - [Alertmanager] Alerts no longer show as starting in the future when `alertmanager_resolve_time` is used; introduced `startsAt` property - [#1788](https://github.com/jertel/elastalert2/pull/1788) - @victorhaggqvist
 - Python 3.15.2 to 3.15.3 - [#1795](https://github.com/jertel/elastalert2/pull/1795) - @nsano-rururu
 - Fix rules being disabled when a field such as `items[1]name` points to an array element that an event does not have, and support indexes above 9 - [#1796](https://github.com/jertel/elastalert2/pull/1796) - @Bungic
+- [VictorOps] Alerts no longer reuse the title of an earlier alert - [#1797](https://github.com/jertel/elastalert2/pull/1797) - @geographybuff
+- [Alerta] Alerts without the query key no longer reuse the resource of an earlier alert when `alerta_use_qk_as_resource` is used - [#1797](https://github.com/jertel/elastalert2/pull/1797) - @geographybuff
 
 # 2.32.0
 

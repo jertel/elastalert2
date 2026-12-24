@@ -94,6 +94,28 @@ def test_victorops_no_title(caplog):
     assert ('elastalert', logging.INFO, 'Trigger sent to VictorOps') == caplog.record_tuples[0]
 
 
+def test_victorops_title_of_each_alert():
+    rule = {
+        'name': 'Test VictorOps Rule',
+        'type': 'any',
+        'alert_subject': '{0} is down',
+        'alert_subject_args': ['host'],
+        'victorops_api_key': 'xxxx1',
+        'victorops_routing_key': 'xxxx2',
+        'victorops_message_type': 'CRITICAL',
+        'alert': []
+    }
+    rules_loader = FileRulesLoader({})
+    rules_loader.load_modules(rule)
+    alert = VictorOpsAlerter(rule)
+    with mock.patch('requests.post') as mock_post_request:
+        alert.alert([{'@timestamp': '2021-01-01T00:00:00', 'host': 'db1'}])
+        alert.alert([{'@timestamp': '2021-01-01T01:00:00', 'host': 'payments-api'}])
+
+    titles = [json.loads(call[1]['data'])['entity_display_name'] for call in mock_post_request.call_args_list]
+    assert ['db1 is down', 'payments-api is down'] == titles
+
+
 def test_victorops_proxy():
     rule = {
         'name': 'Test VictorOps Rule',
