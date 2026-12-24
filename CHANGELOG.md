@@ -7,7 +7,7 @@
 - [SMSTunnel] New SMSTunnel alerter - [#1782](https://github.com/jertel/elastalert2/pull/1782) - @narcisbodea
 - Improve silence checks and writeback logic for performance gains - [#1787](https://github.com/jertel/elastalert2/pull/1787) - @kingchun1991
 - [Notifly] New Notifly alerter - [#1789](https://github.com/jertel/elastalert2/pull/1789) - @AminDhouib
-- Add the `elastalert_rule_silenced_until` Prometheus metric, showing which rules are silenced and until when - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @kingchun1991
+- Add the `elastalert_rule_silenced_until` Prometheus metric, showing which rules are silenced and until when - [#1798](https://github.com/jertel/elastalert2/pull/1798) - @kingchun1991
 
 ## Other changes
 - [PagerDuty] Pinned requests-ntlm2 to 6.6.0 since 7.x has breaking changes - [#1783](https://github.com/jertel/elastalert2/pull/1783) - @jertel
