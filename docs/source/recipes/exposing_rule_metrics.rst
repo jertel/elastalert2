@@ -58,11 +58,21 @@ Find below all available metrics:
 +---------------------------------------+-----------------+---------------------------+---------------+
 | ``elastalert_errors_{unit}``          | Counter, Gauge  | Number of errors          |               |
 +---------------------------------------+-----------------+---------------------------+---------------+
-| ``elastalert_rule_silenced_until``    | Gauge           | Time the silence ends     | ``rule_name`` |
+| ``elastalert_rule_silenced_until``    | Gauge           | Silence end time, partial | ``rule_name`` |
 +---------------------------------------+-----------------+---------------------------+---------------+
 
-``elastalert_rule_silenced_until`` shows which rules are silenced with ``elastalert --silence``, and the Unix time when
-each silence ends. Rules that are not silenced have no value. A new silence appears once a match of the rule has made
-ElastAlert 2 look for it (see ``silence_check_interval``). To show the seconds each silence has left::
+``elastalert_rule_silenced_until`` is the Unix time when a rule's ``elastalert --silence`` ends. ElastAlert 2 reads it
+from the silence index every ``run_every`` (one search for all rules), so it includes silences set before a restart and
+silences that no match has run into yet. Rules that are not silenced have no value.
+
+.. warning::
+
+   This metric is **partial**: ``--silence_qk_value`` and ``realert`` silences are not listed, because the silence index
+   cannot tell the two apart. A rule with no value may still be silencing some of its query key values.
+
+   It follows the index. If you delete a silence record by hand, a process that has already loaded that silence keeps
+   applying it until it ends.
+
+To show the seconds each silence has left::
 
     elastalert_rule_silenced_until - time()

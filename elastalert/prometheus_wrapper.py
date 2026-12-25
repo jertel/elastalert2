@@ -1,6 +1,11 @@
+import threading
+import time
+
 import prometheus_client
 from prometheus_client.core import GaugeMetricFamily
 
+from elastalert.util import dt_to_ts
+from elastalert.util import elastalert_logger
 from elastalert.util import ts_now
 
 
@@ -26,10 +31,12 @@ class PrometheusWrapper:
         self.prom_alerts_not_sent = prometheus_client.Counter('elastalert_alerts_not_sent', 'Number of alerts not sent', ['rule_name'])
         self.prom_errors = prometheus_client.Counter('elastalert_errors', 'Number of errors for rule')
         self.prom_alerts_silenced = prometheus_client.Counter('elastalert_alerts_silenced', 'Number of silenced alerts', ['rule_name'])
-        prometheus_client.REGISTRY.register(SilenceCollector(client))
+        self.silence_collector = SilenceCollector(client)
+        prometheus_client.REGISTRY.register(self.silence_collector)
 
     def start(self):
         prometheus_client.start_http_server(port=self.prometheus_port, addr=self.prometheus_addr)
+        threading.Thread(target=self.silence_collector.keep_loading, daemon=True).start()
 
     def metrics_run_rule(self, rule, endtime, starttime=None):
         """ Increment counter every time rule is run """
@@ -64,15 +71,51 @@ class PrometheusWrapper:
 
 
 class SilenceCollector:
-    """ Reports, at each scrape, the rules that are silenced with --silence and when each silence ends. """
+    """ Reports when each rule's --silence ends, as read from the silence index every run_every.
+
+    The silence cache in memory is not enough: it is empty after a restart, and a silence is only looked up when a
+    match needs it. --silence_qk_value silences are not reported, as the index cannot tell them from realert's. """
 
     def __init__(self, client):
         self.client = client
+        # Rule name to Unix time. load() replaces the whole dict, so a scrape never sees half of one
+        self.silenced_until = {}
+
+    def keep_loading(self):
+        while True:
+            self.load()
+            time.sleep(self.client.run_every.total_seconds())
+
+    def load(self):
+        """ Reads the latest silence end of all loaded rules in one search. Keeps the last result if that fails. """
+        try:
+            names = {rule['name'] + '._silence': rule['name'] for rule in self.client.rules}
+            if not names:
+                self.silenced_until = {}
+                return
+            es = self.client.writeback_es
+            res = es.search(
+                index=es.resolve_writeback_index(self.client.writeback_index, 'silence'),
+                size=0,
+                # 'must', not 'filter': ElasticSearchClient.search reads a bool filter as a possible EQL or ES|QL query
+                body={'query': {'bool': {'must': [{'terms': {'rule_name': list(names)}},
+                                                  {'range': {'until': {'gt': dt_to_ts(ts_now())}}}]}},
+                      'aggs': {'rules': {'terms': {'field': 'rule_name', 'size': len(names)},
+                                         'aggs': {'until': {'max': {'field': 'until'}}}}}})
+            if res['timed_out'] or res['_shards']['failed']:
+                raise ValueError('the search returned a partial result')
+            # A date comes back in milliseconds
+            self.silenced_until = {names[bucket['key']]: bucket['until']['value'] / 1000
+                                   for bucket in res['aggregations']['rules']['buckets']}
+        except Exception as e:
+            elastalert_logger.warning('Could not read silences for the Prometheus metric: %s' % e)
 
     def collect(self):
-        metric = GaugeMetricFamily('elastalert_rule_silenced_until', 'Unix time when the silence ends', labels=['rule_name'])
-        for name in {rule['name'] for rule in self.client.rules}:
-            silence = self.client.silence_cache.get(name + '._silence')
-            if silence and silence[0] > ts_now():
-                metric.add_metric([name], silence[0].timestamp())
+        metric = GaugeMetricFamily('elastalert_rule_silenced_until',
+                                   "Unix time when a rule's --silence ends (partial: query key value silences are not included)",
+                                   labels=['rule_name'])
+        now = ts_now().timestamp()
+        for name, until in self.silenced_until.items():
+            if until > now:
+                metric.add_metric([name], until)
         yield metric
