@@ -6,6 +6,7 @@ import threading
 import elasticsearch
 from unittest import mock
 import pytest
+from elasticsearch.exceptions import AuthorizationException
 from elasticsearch.exceptions import ConnectionError
 from elasticsearch.exceptions import ElasticsearchException
 
@@ -681,10 +682,43 @@ def test_silence(ea):
 def test_unsilence(ea):
     ea.args.rule = 'test_rule.yaml'  # Not a real name, just has to be set
     ea.args.silence_qk_value = None
+    calls = mock.Mock()
+    calls.attach_mock(ea.writeback_es.indices.refresh, 'refresh')
+    calls.attach_mock(ea.writeback_es.delete_by_query, 'delete_by_query')
     ea.unsilence()
-    ea.writeback_es.indices.refresh.assert_called_once_with(index='wb', ignore=403)
-    ea.writeback_es.delete_by_query.assert_called_once_with(
-        index='wb', body={'query': {'term': {'rule_name': 'anytest._silence'}}})
+    # Refreshed before, to delete a silence set just now, and after, so running rules no longer find it
+    assert calls.mock_calls == [
+        mock.call.refresh(index='wb'),
+        mock.call.delete_by_query(index='wb', body={'query': {'term': {'rule_name': 'anytest._silence'}}}),
+        mock.call.refresh(index='wb'),
+    ]
+
+
+@pytest.mark.parametrize('refresh', [
+    [AuthorizationException(403, 'forbidden')] * 2,
+    [None, ElasticsearchException('down')],
+])
+def test_unsilence_succeeds_without_refresh(ea, caplog, refresh):
+    ea.args.rule = 'test_rule.yaml'
+    ea.args.silence_qk_value = None
+    ea.writeback_es.indices.refresh.side_effect = refresh
+    ea.unsilence()
+    ea.writeback_es.delete_by_query.assert_called_once()
+    assert 'Deleted 1 silence(s) of anytest._silence' in caplog.text
+    assert 'may stay silenced until' in caplog.text
+
+
+@pytest.mark.parametrize('refresh, hint', [(None, False), (AuthorizationException(403, 'forbidden'), True)])
+def test_unsilence_fails_if_there_is_no_silence(ea, caplog, refresh, hint):
+    ea.args.rule = 'test_rule.yaml'
+    ea.args.silence_qk_value = None
+    ea.writeback_es.indices.refresh.side_effect = refresh
+    ea.writeback_es.delete_by_query.return_value = {'deleted': 0}
+    with pytest.raises(SystemExit) as error:
+        ea.unsilence()
+    assert error.value.code == 1
+    assert 'No silence of anytest._silence found' in caplog.text
+    assert ('try again shortly' in caplog.text) == hint
 
 
 @pytest.mark.parametrize('rule, silence_qk_value, debug', [

@@ -44,7 +44,8 @@ generating any alerts for 4 hours.
 
 ``--unsilence`` ends the silence set by ``--silence`` early. The rule must be specified using ``--rule``. For example,
 ``--rule noisy_rule.yaml --unsilence`` lets noisy_rule generate alerts again, from its next run. It does not end a
-silence set with ``--silence_qk_value``.
+silence set with ``--silence_qk_value``. It exits with an error if it finds no silence to end. If the account may not
+refresh the silence index, the rule can stay silenced until Elasticsearch next refreshes it.
 
 ``--silence_qk_value <value`` will silence the rule only for the given 
 query key value. This parameter is intended to be used with the ``--rule`` 

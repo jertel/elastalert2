@@ -25,6 +25,7 @@ import pytz
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.executors.pool import ThreadPoolExecutor
 from croniter import croniter
+from elasticsearch.exceptions import AuthorizationException
 from elasticsearch.exceptions import ConnectionError
 from elasticsearch.exceptions import ElasticsearchException
 from elasticsearch.exceptions import NotFoundError
@@ -1930,14 +1931,37 @@ class ElastAlerter(object):
         silence_cache_key = self.rules[0]['name'] + "._silence"
         index = self.writeback_es.resolve_writeback_index(self.writeback_index, 'silence')
         try:
-            # Makes a silence set just now deletable too; skipped if the account may not refresh
-            self.writeback_es.indices.refresh(index=index, ignore=403)
+            # Makes a silence set just now deletable too
+            refreshed = self.refresh_if_allowed(index)
             res = self.writeback_es.delete_by_query(index=index, body={'query': {'term': {'rule_name': silence_cache_key}}})
         except ElasticsearchException as e:
             elastalert_logger.error('Failed to delete the silence from Elasticsearch: %s' % (e))
             exit(1)
 
+        if not res['deleted']:
+            hint = '' if refreshed else '. This account may not refresh %s, so a silence set just now may have been missed: ' \
+                                        'try again shortly' % (index)
+            elastalert_logger.error('No silence of %s found%s' % (silence_cache_key, hint))
+            exit(1)
+
+        try:
+            # Until a refresh, running rules can still find the deleted silence
+            refreshed = self.refresh_if_allowed(index)
+        except ElasticsearchException as e:
+            elastalert_logger.warning('Could not refresh %s: %s' % (index, e))
+            refreshed = False
+
         elastalert_logger.warning('Deleted %s silence(s) of %s' % (res['deleted'], silence_cache_key))
+        if not refreshed:
+            elastalert_logger.warning('The rule may stay silenced until Elasticsearch next refreshes %s' % (index))
+
+    def refresh_if_allowed(self, index):
+        """ Makes recent changes to index searchable. Returns False if the account may not refresh it. """
+        try:
+            self.writeback_es.indices.refresh(index=index)
+        except AuthorizationException:
+            return False
+        return True
 
     def refresh_silence(self, rule):
         """ If rule is silenced, ask Elasticsearch when its silence ends now: --unsilence may have deleted it, and
