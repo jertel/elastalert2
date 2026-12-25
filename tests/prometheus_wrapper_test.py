@@ -63,7 +63,7 @@ def test_silence_that_ended_after_it_was_read_is_not_reported(ea):
 def test_next_read_replaces_the_last_one(ea):
     collector = load(ea, anytest=in_hours(2))
     ea.writeback_es.search.return_value = search_result()
-    collector.load()
+    assert collector.load() is True
     assert scrape(collector) == {}
 
 
@@ -71,23 +71,36 @@ def test_next_read_replaces_the_last_one(ea):
 def test_failed_read_keeps_the_last_result(ea, failure):
     collector = load(ea, anytest=in_hours(2))
     ea.writeback_es.search.side_effect = [failure]
-    collector.load()
+    assert collector.load() is False
     assert list(scrape(collector)) == ['anytest']
 
 
 def test_nothing_is_searched_without_rules(ea):
     ea.rules = []
-    assert scrape(load(ea)) == {}
+    assert SilenceCollector(ea).load() is True
     ea.writeback_es.search.assert_not_called()
 
 
 def test_silences_are_read_every_run_every(ea):
     collector = SilenceCollector(ea)
-    with mock.patch.object(collector, 'load') as read, mock.patch('time.sleep', side_effect=[None, SystemExit]) as sleep:
+    with mock.patch.object(collector, 'load', return_value=True) as read, \
+            mock.patch('time.sleep', side_effect=[None, SystemExit]) as sleep:
         with pytest.raises(SystemExit):
             collector.keep_loading()
     assert read.call_count == 2
     sleep.assert_called_with(ea.run_every.total_seconds())
+
+
+@pytest.mark.parametrize('run_every, retry', [(300, 5), (1, 1)])
+def test_reads_are_retried_soon_until_one_works(ea, run_every, retry):
+    ea.run_every = datetime.timedelta(seconds=run_every)
+    collector = SilenceCollector(ea)
+    with mock.patch.object(collector, 'load', side_effect=[False, False, True, False]), \
+            mock.patch('time.sleep', side_effect=[None, None, None, SystemExit]) as sleep:
+        with pytest.raises(SystemExit):
+            collector.keep_loading()
+    # A later failure waits for run_every: the last result is still there to report
+    assert sleep.call_args_list == [mock.call(retry), mock.call(retry), mock.call(run_every), mock.call(run_every)]
 
 
 def test_wrapper_reads_and_exposes_silences(ea):

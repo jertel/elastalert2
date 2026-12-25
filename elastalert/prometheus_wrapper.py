@@ -82,17 +82,21 @@ class SilenceCollector:
         self.silenced_until = {}
 
     def keep_loading(self):
+        loaded = False
         while True:
-            self.load()
-            time.sleep(self.client.run_every.total_seconds())
+            loaded = self.load() or loaded
+            interval = self.client.run_every.total_seconds()
+            # Until one read works the metric is empty, as if nothing were silenced, so try again soon
+            time.sleep(interval if loaded else min(interval, 5))
 
     def load(self):
-        """ Reads the latest silence end of all loaded rules in one search. Keeps the last result if that fails. """
+        """ Reads the latest silence end of all loaded rules in one search. If that fails, keeps the last result and
+        returns False. """
         try:
             names = {rule['name'] + '._silence': rule['name'] for rule in self.client.rules}
             if not names:
                 self.silenced_until = {}
-                return
+                return True
             es = self.client.writeback_es
             res = es.search(
                 index=es.resolve_writeback_index(self.client.writeback_index, 'silence'),
@@ -107,8 +111,10 @@ class SilenceCollector:
             # A date comes back in milliseconds
             self.silenced_until = {names[bucket['key']]: bucket['until']['value'] / 1000
                                    for bucket in res['aggregations']['rules']['buckets']}
+            return True
         except Exception as e:
             elastalert_logger.warning('Could not read silences for the Prometheus metric: %s' % e)
+            return False
 
     def collect(self):
         metric = GaugeMetricFamily('elastalert_rule_silenced_until',

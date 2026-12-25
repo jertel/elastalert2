@@ -65,6 +65,10 @@ Find below all available metrics:
 from the silence index every ``run_every`` (one search for all rules), so it includes silences set before a restart and
 silences that no match has run into yet. Rules that are not silenced have no value.
 
+If a read fails, the last result is kept and a warning is logged. Until the first read works, for example while
+Elasticsearch/OpenSearch is still starting, the metric is empty and the read is tried again every 5 seconds (or every
+``run_every``, if that is shorter).
+
 .. warning::
 
    This metric is **partial**: ``--silence_qk_value`` and ``realert`` silences are not listed, because the silence index
