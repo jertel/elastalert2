@@ -50,7 +50,7 @@ Find below all available metrics:
 +---------------------------------------+-----------------+---------------------------+---------------+
 | ``elastalert_time_taken_{unit}``      | Counter, Gauge  | Time taken in seconds     | ``rule_name`` |
 +---------------------------------------+-----------------+---------------------------+---------------+
-| ``elastalert_alerts_sent_{unir}``     | Counter, Gauge  | Number of alerts sent     | ``rule_name`` |
+| ``elastalert_alerts_sent_{unit}``     | Counter, Gauge  | Number of alerts sent     | ``rule_name`` |
 +---------------------------------------+-----------------+---------------------------+---------------+
 | ``elastalert_alerts_not_sent_{unit}`` | Counter, Gauge  | Number of alerts not sent | ``rule_name`` |
 +---------------------------------------+-----------------+---------------------------+---------------+
@@ -58,7 +58,25 @@ Find below all available metrics:
 +---------------------------------------+-----------------+---------------------------+---------------+
 | ``elastalert_errors_{unit}``          | Counter, Gauge  | Number of errors          |               |
 +---------------------------------------+-----------------+---------------------------+---------------+
+| ``elastalert_rule_silenced_until``    | Gauge           | Silence end time, partial | ``rule_name`` |
++---------------------------------------+-----------------+---------------------------+---------------+
 
+``elastalert_rule_silenced_until`` is the Unix time when a rule's ``elastalert --silence`` ends. ElastAlert 2 reads it
+from the silence index every ``run_every`` (one search for all rules), so it includes silences set before a restart and
+silences that no match has run into yet. Rules that are not silenced have no value.
 
+If a read fails, the last result is kept and a warning is logged. Until the first read works, for example while
+Elasticsearch/OpenSearch is still starting, the metric is empty and the read is tried again every 5 seconds (or every
+``run_every``, if that is shorter).
 
+.. warning::
 
+   This metric is **partial**: ``--silence_qk_value`` and ``realert`` silences are not listed, because the silence index
+   cannot tell the two apart. A rule with no value may still be silencing some of its query key values.
+
+   It follows the index. If you delete a silence record by hand, a process that has already loaded that silence keeps
+   applying it until it ends.
+
+To show the seconds each silence has left::
+
+    elastalert_rule_silenced_until - time()
