@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 import elastalert.create_index
 import elastalert.elastalert
 from elastalert import ElasticSearchClient
+from elastalert.prometheus_wrapper import SilenceCollector
 from elastalert.util import build_es_conn_config
 from tests.conftest import ea  # noqa: F401
 
@@ -90,6 +91,25 @@ class TestElasticsearch(object):
         # Check if check_cache_only works
         ea.silence_cache = {}
         assert not ea.is_silenced(ea.rules[0]['name'], check_cache_only=True)
+
+    @pytest.mark.usefixtures("ea")
+    def test_silence_metric(self, ea, es_client):  # noqa: F811
+        elastalert.create_index.create_index_mappings(es_client=es_client, ea_index=test_index)
+        ea.writeback_es = es_client
+        ea.writeback_index = test_index
+        ea.rules[0]['name'] = 'silence-metric'
+        now = datetime.datetime.now(tz=dateutil.tz.tzutc())
+        longest = now + datetime.timedelta(hours=2)
+        ea.set_realert('silence-metric._silence', longest, 0)
+        ea.set_realert('silence-metric._silence', now + datetime.timedelta(hours=1), 0)
+        # Make sure added data is available for querying
+        time.sleep(2)
+
+        collector = SilenceCollector(ea)
+        collector.load()
+        metric, = collector.collect()
+        assert [(sample.labels['rule_name'], sample.value) for sample in metric.samples] == \
+            [('silence-metric', pytest.approx(longest.timestamp(), abs=1))]
 
     @pytest.mark.usefixtures("ea")
     def test_get_hits(self, ea, es_client):  # noqa: F811
