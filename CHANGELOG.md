@@ -8,6 +8,7 @@
 - Improve silence checks and writeback logic for performance gains - [#1787](https://github.com/jertel/elastalert2/pull/1787) - @kingchun1991
 - [Notifly] New Notifly alerter - [#1789](https://github.com/jertel/elastalert2/pull/1789) - @AminDhouib
 - [Prometheus] Add the `elastalert_rule_silenced_until` metric, showing rule silence expirations (query key silences excluded) - [#1798](https://github.com/jertel/elastalert2/pull/1798) - @kingchun1991
+- [ArabyBot] New ArabyBot alerter for WhatsApp - [#PRNUMBER](https://github.com/jertel/elastalert2/pull/PRNUMBER) - @arabybot
 
 ## Other changes
 - [PagerDuty] Pinned requests-ntlm2 to 6.6.0 since 7.x has breaking changes - [#1783](https://github.com/jertel/elastalert2/pull/1783) - @jertel

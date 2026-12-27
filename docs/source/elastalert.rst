@@ -29,6 +29,7 @@ Currently, we have support built in for these alert types:
 
 - Alerta
 - Alertmanager
+- ArabyBot (WhatsApp)
 - AWS SES (Amazon Simple Email Service)
 - AWS SNS (Amazon Simple Notification Service)
 - AWS SQS (Amazon Simple Queue Service)
