@@ -7,6 +7,7 @@
 - [SMSTunnel] New SMSTunnel alerter - [#1782](https://github.com/jertel/elastalert2/pull/1782) - @narcisbodea
 - Improve silence checks and writeback logic for performance gains - [#1787](https://github.com/jertel/elastalert2/pull/1787) - @kingchun1991
 - [Notifly] New Notifly alerter - [#1789](https://github.com/jertel/elastalert2/pull/1789) - @AminDhouib
+- [Prometheus] Add the `elastalert_rule_silenced_until` metric, showing rule silence expirations (query key silences excluded) - [#1798](https://github.com/jertel/elastalert2/pull/1798) - @kingchun1991
 - Add `--unsilence` to end the silence of a rule set by `--silence` - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @kingchun1991
 
 ## Other changes
@@ -14,6 +15,7 @@
 - [Spike] Fix `field_value` being ignored when the field is nested in the document - [#1785](https://github.com/jertel/elastalert2/pull/1785) - @GTosetti
 - [Alertmanager] Alerts no longer show as starting in the future when `alertmanager_resolve_time` is used; introduced `startsAt` property - [#1788](https://github.com/jertel/elastalert2/pull/1788) - @victorhaggqvist
 - Python 3.15.2 to 3.15.3 - [#1795](https://github.com/jertel/elastalert2/pull/1795) - @nsano-rururu
+- Fix rules being disabled when a field such as `items[1]name` points to an array element that an event does not have, and support indexes above 9 - [#1796](https://github.com/jertel/elastalert2/pull/1796) - @Bungic
 - Fix `--rule` selecting every rule when `scan_subdirectories` is false - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @kingchun1991
 
 # 2.32.0

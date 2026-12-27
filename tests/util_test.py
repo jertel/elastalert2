@@ -182,6 +182,37 @@ def test_looking_up_arrays(ea):
     assert lookup_es_key(record, 'nested.foo[1]') == 'baz'
 
 
+def test_looking_up_array_index_with_two_digits(ea):
+    record = {'flags': list(range(12)), 'objects': [{'foo': n} for n in range(12)]}
+    assert lookup_es_key(record, 'flags[10]') == 10
+    assert lookup_es_key(record, 'objects[11]foo') == 11
+
+
+@pytest.mark.parametrize('term', [
+    'flags[3]',
+    'flags[12]',
+    'objects[1]foo',
+    'nested.foo[2]',
+    'objects[0]bars[1]',
+    'object[0]foo',
+    'number[0]',
+    'text[1]',
+    'text[10]',
+    'null[0]foo',
+])
+def test_looking_up_missing_array_elements(ea, term):
+    record = {
+        'flags': [1, 2, 3],
+        'objects': [{'foo': 'bar', 'bars': ['baz']}],
+        'nested': {'foo': ['bar', 'baz']},
+        'object': {'foo': 'bar'},
+        'number': 5,
+        'text': 'maintenance',
+        'null': None
+    }
+    assert lookup_es_key(record, term) is None
+
+
 def test_add_keyword_postfix(ea):
     expected = 'foo.keyword'
     assert add_keyword_postfix('foo') == expected
