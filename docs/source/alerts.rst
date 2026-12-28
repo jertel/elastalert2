@@ -2425,6 +2425,34 @@ Optional:
 ``telegram_parse_mode``: The Telegram parsing mode, which determines the format of the alert text body. Possible values are ``markdown``, ``markdownV2``, ``html``. Defaults to ``markdown``.
 
 ``telegram_thread_id``: Unique identifier for the target thread of supergroup/forum using telegram message_thread_id (Optional, positive integer value, no default).
+Delivery is paced across rules in the same process. The default minimum
+interval is 3.1 seconds per bot and chat (``telegram_chat_interval``) and
+0.05 seconds per bot (``telegram_bot_interval``). Replicas have independent budgets.
+
+``telegram_connect_timeout`` and ``telegram_read_timeout`` default to 5 and 15
+seconds. Network failures and server errors defer delivery for
+``telegram_retry_backoff`` seconds (default 10). Telegram HTTP 429 responses
+defer delivery using the advertised retry interval when available.
+
+When upgrading an existing Elasticsearch 7 or 8 writeback index, add a date
+field named ``retry_at`` (format ``date_optional_time``) and a boolean field named
+``delivery_failed_permanently`` to the index named by ``writeback_index`` before
+starting ElastAlert. Newly created indices include both fields.
+
+For a single sender, set ``telegram_outbox_path`` to a writable SQLite file
+on a persistent private volume. The queue stores rendered messages and event
+data. Allow one consumer per file. Each chat sends its oldest message first,
+including after restart. A 429 pauses that chat. Other chats retain normal
+bot pacing. New queued messages have no age expiry. Monitor disk space,
+``elastalert_telegram_pending``, ``elastalert_telegram_oldest_seconds`` and
+``elastalert_telegram_delivery_total`` on the optional Prometheus endpoint.
+Drain before changing bot credentials or removing a rule. The final delivery
+result is written to Elasticsearch after confirmation or permanent failure.
+Ambiguous network failures or a crash before saving an acknowledgement can
+cause repeats. The Elasticsearch pending scan runs every five seconds by
+default (``delivery_retry_interval``).
+
+
 
 Example usage::
 

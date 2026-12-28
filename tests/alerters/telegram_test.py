@@ -30,6 +30,8 @@ def test_telegram_thread_id(caplog):
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -44,7 +46,9 @@ def test_telegram_thread_id(caplog):
         data=mock.ANY,
         headers={'content-type': 'application/json'},
         proxies=None,
-        auth=None
+        auth=None,
+        timeout=(5.0, 15.0),
+        allow_redirects=False
     )
 
     actual_data = json.loads(mock_post_request.call_args_list[0][1]['data'])
@@ -69,6 +73,8 @@ def test_telegram_markdown(caplog):
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -83,7 +89,9 @@ def test_telegram_markdown(caplog):
         data=mock.ANY,
         headers={'content-type': 'application/json'},
         proxies=None,
-        auth=None
+        auth=None,
+        timeout=(5.0, 15.0),
+        allow_redirects=False
     )
 
     actual_data = json.loads(mock_post_request.call_args_list[0][1]['data'])
@@ -109,6 +117,8 @@ def test_telegram_html(caplog):
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -123,7 +133,9 @@ def test_telegram_html(caplog):
         data=mock.ANY,
         headers={'content-type': 'application/json'},
         proxies=None,
-        auth=None
+        auth=None,
+        timeout=(5.0, 15.0),
+        allow_redirects=False
     )
 
     actual_data = json.loads(mock_post_request.call_args_list[0][1]['data'])
@@ -150,6 +162,8 @@ def test_telegram_proxy():
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -164,7 +178,9 @@ def test_telegram_proxy():
         data=mock.ANY,
         headers={'content-type': 'application/json'},
         proxies={'https': 'http://proxy.url'},
-        auth=HTTPProxyAuth('admin', 'password')
+        auth=HTTPProxyAuth('admin', 'password'),
+        timeout=(5.0, 15.0),
+        allow_redirects=False
     )
 
     actual_data = json.loads(mock_post_request.call_args_list[0][1]['data'])
@@ -187,6 +203,8 @@ def test_telegram_text_maxlength():
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -202,7 +220,9 @@ def test_telegram_text_maxlength():
         data=mock.ANY,
         headers={'content-type': 'application/json'},
         proxies=None,
-        auth=None
+        auth=None,
+        timeout=(5.0, 15.0),
+        allow_redirects=False
     )
 
     actual_data = json.loads(mock_post_request.call_args_list[0][1]['data'])
@@ -228,7 +248,7 @@ def test_telegram_ea_exception():
         mock_run = mock.MagicMock(side_effect=RequestException)
         with mock.patch('requests.post', mock_run), pytest.raises(RequestException):
             alert.alert([match])
-    assert 'Error posting to Telegram: . Details: ' in str(ea)
+    assert 'Telegram network failure (RequestException)' in str(ea)
 
 
 def test_telegram_getinfo():
@@ -301,6 +321,8 @@ def test_telegram_matchs():
         'somefield': 'foobarbaz'
     }
     with mock.patch('requests.post') as mock_post_request:
+        mock_post_request.return_value.status_code = 200
+        mock_post_request.return_value.json.return_value = {'ok': True}
         alert.alert([match, match])
     expected_data = {
         'chat_id': rule['telegram_room_id'],
@@ -328,8 +350,18 @@ def test_telegram_matchs():
         data=mock.ANY,
         headers={'content-type': 'application/json'},
         proxies=None,
-        auth=None
+        auth=None,
+        timeout=(5.0, 15.0),
+        allow_redirects=False
     )
 
     actual_data = json.loads(mock_post_request.call_args_list[0][1]['data'])
     assert expected_data == actual_data
+
+
+@pytest.fixture(autouse=True)
+def reset_telegram_rate_limits():
+    from elastalert.telegram_limiter import telegram_limiter
+    with telegram_limiter.lock:
+        telegram_limiter.bot_due.clear()
+        telegram_limiter.chat_due.clear()

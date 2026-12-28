@@ -10,7 +10,7 @@ def format_request(body):
         return None
     
     filter = query_bool.get('filter')
-    if not filter:
+    if not isinstance(filter, dict):
         return None
     
     filter_bool = filter.get('bool')

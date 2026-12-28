@@ -409,7 +409,7 @@ def test_agg_matchtime_timestamp_field(ea):
     call3 = ea.writeback_es.search.call_args_list[9][1]['body']
     call4 = ea.writeback_es.search.call_args_list[10][1]['body']
 
-    assert 'alert_time' in call2['query']['bool']['filter']['range']
+    assert any('alert_time' in item.get('range', {}) for item in call2['query']['bool']['filter'])
     assert call3['query']['query_string']['query'] == 'aggregate_id:"ABCD"'
     assert call4['query']['query_string']['query'] == 'aggregate_id:"CDEF"'
     assert ea.writeback_es.search.call_args_list[9][1]['size'] == 1337
@@ -538,7 +538,7 @@ def test_agg_matchtime(ea):
     call3 = ea.writeback_es.search.call_args_list[9][1]['body']
     call4 = ea.writeback_es.search.call_args_list[10][1]['body']
 
-    assert 'alert_time' in call2['query']['bool']['filter']['range']
+    assert any('alert_time' in item.get('range', {}) for item in call2['query']['bool']['filter'])
     assert call3['query']['query_string']['query'] == 'aggregate_id:"ABCD"'
     assert call4['query']['query_string']['query'] == 'aggregate_id:"CDEF"'
     assert ea.writeback_es.search.call_args_list[9][1]['size'] == 1337
@@ -639,7 +639,7 @@ def test_agg_with_aggregation_key(ea):
     call3 = ea.writeback_es.search.call_args_list[9][1]['body']
     call4 = ea.writeback_es.search.call_args_list[10][1]['body']
 
-    assert 'alert_time' in call2['query']['bool']['filter']['range']
+    assert any('alert_time' in item.get('range', {}) for item in call2['query']['bool']['filter'])
     assert call3['query']['query_string']['query'] == 'aggregate_id:"ABCD"'
     assert call4['query']['query_string']['query'] == 'aggregate_id:"CDEF"'
     assert ea.writeback_es.search.call_args_list[9][1]['size'] == 1337
