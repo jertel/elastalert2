@@ -30,11 +30,11 @@ class VictorOpsAlerter(Alerter):
         # set https proxy, if it was provided
         proxies = {'https': self.victorops_proxy} if self.victorops_proxy else None
         # set title with alert_subject
-        self.victorops_entity_display_name = self.create_title(matches) if \
+        entity_display_name = self.create_title(matches) if \
             self.victorops_entity_display_name is None else self.victorops_entity_display_name
         payload = {
             "message_type": self.victorops_message_type,
-            "entity_display_name": self.victorops_entity_display_name,
+            "entity_display_name": entity_display_name,
             "monitoring_tool": "ElastAlert",
             "state_message": body
         }

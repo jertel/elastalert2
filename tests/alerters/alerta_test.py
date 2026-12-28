@@ -241,6 +241,27 @@ def test_alerta_use_qk_as_resource():
         mock_post_request.call_args_list[0][1]['data'])
 
 
+def test_alerta_use_qk_as_resource_of_each_alert():
+    rule = {
+        'name': 'Test Alerta rule!',
+        'alerta_api_url': 'http://elastalerthost:8080/api/alert',
+        'alerta_resource': 'default-resource',
+        'alerta_use_qk_as_resource': True,
+        'query_key': 'hostname',
+        'type': 'any',
+        'alert': 'alerta'
+    }
+    rules_loader = FileRulesLoader({})
+    rules_loader.load_modules(rule)
+    alert = AlertaAlerter(rule)
+    with mock.patch('requests.post') as mock_post_request:
+        alert.alert([{'@timestamp': '2014-10-10T00:00:00', 'hostname': 'db1'}])
+        alert.alert([{'@timestamp': '2014-10-10T01:00:00'}])
+
+    resources = [json.loads(call[1]['data'])['resource'] for call in mock_post_request.call_args_list]
+    assert ['db1', 'default-resource'] == resources
+
+
 def test_alerta_timeout():
     rule = {
         'name': 'Test Alerta rule!',
