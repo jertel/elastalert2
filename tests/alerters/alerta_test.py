@@ -2,6 +2,7 @@ import datetime
 import json
 import logging
 import pytest
+import time
 
 from unittest import mock
 
@@ -899,3 +900,26 @@ def test_get_json_payload_error():
             alert.get_json_payload(match)
 
         assert 'Error building Alerta request: ' in str(e)
+
+
+def test_alerta_create_time_is_utc(monkeypatch):
+    rule = {
+        'name': 'Test Alerta rule!',
+        'alerta_api_url': 'http://elastalerthost:8080/api/alert',
+        'timeframe': datetime.timedelta(hours=1),
+        'timestamp_field': '@timestamp',
+        'type': 'any',
+        'alert': 'alerta'
+    }
+    rules_loader = FileRulesLoader({})
+    rules_loader.load_modules(rule)
+    alert = AlertaAlerter(rule)
+
+    with monkeypatch.context() as patch:
+        patch.setenv('TZ', 'Asia/Tokyo')
+        time.tzset()
+        payload = json.loads(alert.get_json_payload([{'@timestamp': '2014-10-10T00:00:00'}]))
+    time.tzset()
+
+    created = datetime.datetime.strptime(payload['createTime'], '%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=datetime.UTC)
+    assert abs(datetime.datetime.now(tz=datetime.UTC) - created) < datetime.timedelta(minutes=1)

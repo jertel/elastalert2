@@ -1,11 +1,10 @@
-import datetime
 import json
 
 import requests
 from requests import RequestException
 
 from elastalert.alerts import Alerter, DateTimeEncoder
-from elastalert.util import lookup_es_key, EAException, elastalert_logger, resolve_string, ts_to_dt
+from elastalert.util import lookup_es_key, EAException, elastalert_logger, resolve_string, ts_now, ts_to_dt
 
 
 class AlertaAlerter(Alerter):
@@ -87,11 +86,11 @@ class AlertaAlerter(Alerter):
 
         match_timestamp = lookup_es_key(match, self.rule.get('timestamp_field', '@timestamp'))
         if match_timestamp is None:
-            match_timestamp = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+            match_timestamp = ts_now().strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         if self.use_match_timestamp:
             createTime = ts_to_dt(match_timestamp).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         else:
-            createTime = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+            createTime = ts_now().strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
         alerta_payload_dict = {
             'resource': resolve_string(self.resource, match, self.missing_text),
