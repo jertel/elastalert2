@@ -2,9 +2,13 @@ import json
 import logging
 import socket
 
+import pytest
+import requests
+
 from unittest import mock
 from elastalert.alerters.gelf import GelfAlerter
 from elastalert.loaders import FileRulesLoader
+from elastalert.util import EAException
 
 
 def test_gelf_sent_http(caplog):
@@ -137,6 +141,27 @@ def test_gelf_sent_http_with_optional_fields(caplog):
 
     assert expected_data == mock_post_request.call_args_list[0][1]['json']
     assert ('elastalert', logging.INFO, 'GELF message sent via HTTP.') == caplog.record_tuples[0]
+
+
+def test_gelf_http_error_response(caplog):
+    caplog.set_level(logging.INFO)
+    rule = {
+        'name': 'Test Rule',
+        'type': 'any',
+        'gelf_type': 'http',
+        'gelf_endpoint': 'http://example.graylog.site',
+        'alert': [],
+    }
+    alert = GelfAlerter(rule)
+
+    response = requests.Response()
+    response.status_code = 503
+    with mock.patch('requests.post', return_value=response):
+        with pytest.raises(EAException) as ea:
+            alert.alert([{}])
+
+    assert 'Error posting GELF message via HTTP: 503' in str(ea)
+    assert caplog.record_tuples == []
 
 
 def test_gelf_sent_tcp(caplog):

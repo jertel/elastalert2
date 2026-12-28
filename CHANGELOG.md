@@ -15,6 +15,7 @@
 - [Alertmanager] Alerts no longer show as starting in the future when `alertmanager_resolve_time` is used; introduced `startsAt` property - [#1788](https://github.com/jertel/elastalert2/pull/1788) - @victorhaggqvist
 - Python 3.15.2 to 3.15.3 - [#1795](https://github.com/jertel/elastalert2/pull/1795) - @nsano-rururu
 - Fix rules being disabled when a field such as `items[1]name` points to an array element that an event does not have, and support indexes above 9 - [#1796](https://github.com/jertel/elastalert2/pull/1796) - @Bungic
+- [GELF] An HTTP error response is now reported as a failed alert, which is retried, instead of being logged as sent - [#1801](https://github.com/jertel/elastalert2/pull/1801) - @keyral
 
 # 2.32.0
 
