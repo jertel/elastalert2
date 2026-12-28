@@ -114,10 +114,10 @@ class EmailAlerter(Alerter):
                     self.smtp.starttls(context=ssl_context)
             if 'smtp_auth_file' in self.rule:
                 self.smtp.login(self.user, self.password)
-        except (SMTPException, error) as e:
-            raise EAException("Error connecting to SMTP host: %s" % (e))
         except SMTPAuthenticationError as e:
             raise EAException("SMTP username/password rejected: %s" % (e))
+        except (SMTPException, error) as e:
+            raise EAException("Error connecting to SMTP host: %s" % (e))
         self.smtp.sendmail(self.from_addr, to_addr, email_msg.as_string())
         self.smtp.quit()
 
