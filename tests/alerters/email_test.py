@@ -3,6 +3,7 @@ import datetime
 import logging
 import pytest
 
+from smtplib import SMTPAuthenticationError
 from unittest import mock
 
 from elastalert.alerters.email import EmailAlerter
@@ -619,6 +620,29 @@ def test_email_smtp_exception():
                 alert = EmailAlerter(rule)
                 alert.alert([{'test_term': 'test_value'}])
     assert 'Error connecting to SMTP host: ' in str(ea)
+
+
+def test_email_smtp_authentication_error():
+    rule = {
+        'name': 'test alert',
+        'email': ['testing@test.test', 'test@test.test'],
+        'from_addr': 'testfrom@test.test',
+        'type': mock_rule(),
+        'timestamp_field': '@timestamp',
+        'email_reply_to': 'test@example.com',
+        'alert_subject': 'Test alert for {0}',
+        'alert_subject_args': ['test_term'],
+        'smtp_auth_file': 'file.txt',
+        'rule_file': '/tmp/foo.yaml'
+    }
+    with mock.patch('elastalert.alerters.email.SMTP') as mock_smtp:
+        with mock.patch('elastalert.alerts.read_yaml') as mock_open:
+            mock_open.return_value = {'user': 'someone', 'password': 'hunter2'}
+            alert = EmailAlerter(rule)
+        mock_smtp.return_value.login.side_effect = SMTPAuthenticationError(535, b'Authentication failed')
+        with pytest.raises(EAException) as ea:
+            alert.alert([{'test_term': 'test_value'}])
+    assert 'SMTP username/password rejected: ' in str(ea)
 
 
 def test_email_format_html():
