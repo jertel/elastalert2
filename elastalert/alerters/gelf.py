@@ -49,9 +49,9 @@ class GelfAlerter(Alerter):
             requests.packages.urllib3.disable_warnings()
 
         try:
-            requests.post(url=self.gelf_endpoint, headers=self.headers, json=gelf_msg, verify=verify,
-                          timeout=self.timeout)
-
+            response = requests.post(url=self.gelf_endpoint, headers=self.headers, json=gelf_msg, verify=verify,
+                                     timeout=self.timeout)
+            response.raise_for_status()
         except RequestException as e:
             raise EAException("Error posting GELF message via HTTP: %s" % e)
         elastalert_logger.info("GELF message sent via HTTP.")
