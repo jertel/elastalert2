@@ -10,12 +10,12 @@ Provide a description for your pull request. Note any breaking changes.
 The following checklist items must be completed before PRs can be merged. Please do no submit PRs if you do not plan on completing this checklist.
 -->
 
-- [ ] (required) I have reviewed the [contributing guidelines](https://github.com/jertel/elastalert2/blob/master/CONTRIBUTING.md).
-- [ ] (required if functionality changed) I have included unit tests for my changes or additions.
-- [ ] (required if any code changed) I have successfully run `make test-docker` with my changes.
-- [ ] (required if any code changed) I have manually tested all relevant modes of the change in this PR.
-- [ ] (required if user impacted) I have updated the [documentation](https://elastalert2.readthedocs.io).
-- [ ] (required) I have updated the [changelog](https://github.com/jertel/elastalert2/blob/master/CHANGELOG.md).
+- [ ] I have reviewed the [contributing guidelines](https://github.com/jertel/elastalert2/blob/master/CONTRIBUTING.md). [**required**]
+- [ ] I have included unit tests for my changes or additions. [**required if functionality changed**]
+- [ ] I have successfully run `make test-docker` with my changes. [**required if any code or libs changed**]
+- [ ] I have manually tested all relevant modes of the change in this PR. [**required if any code or libs changed**]
+- [ ] I have updated the [documentation](https://elastalert2.readthedocs.io). [**required if user impacted**]
+- [ ] I have updated the [changelog](https://github.com/jertel/elastalert2/blob/master/CHANGELOG.md). [**required**]
 
 
 ## Questions or Comments
