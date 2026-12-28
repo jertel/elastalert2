@@ -44,6 +44,7 @@ from elastalert import enhancements
 from elastalert import esql
 from elastalert import ruletypes
 from elastalert.alerters.alertmanager import AlertmanagerAlerter
+from elastalert.alerters.arabybot import ArabyBotAlerter
 from elastalert.alerters.email import EmailAlerter
 from elastalert.alerters.jira import JiraAlerter
 from elastalert.alerters.matrixhookshot import MatrixHookshotAlerter
@@ -111,6 +112,7 @@ class RulesLoader(object):
     # Used to map names of alerts to their classes
     alerts_mapping = {
         'alertmanager': AlertmanagerAlerter,
+        'arabybot': ArabyBotAlerter,
         'tencent_sms': TencentSMSAlerter,
         'email': EmailAlerter,
         'jira': JiraAlerter,

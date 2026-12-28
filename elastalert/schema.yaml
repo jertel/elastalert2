@@ -433,6 +433,16 @@ properties:
             properties:
               field: {type: string, minLength: 1}
 
+  ### ArabyBot
+  arabybot_send_key: {type: string}
+  arabybot_to: *arrayOfString
+  arabybot_from: {type: string}
+  arabybot_template: {type: string}
+  arabybot_template_language: {type: string}
+  arabybot_max_length: {type: integer, minimum: 1}
+  arabybot_proxy: {type: string}
+  arabybot_timeout: {type: integer}
+
   ### AWS SES
   ses_email: *arrayOfString
   ses_from_addr: {type: string}

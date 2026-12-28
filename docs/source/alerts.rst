@@ -18,6 +18,7 @@ or
     alert:
       - alerta
       - alertmanager
+      - arabybot
       - chatwork
       - command
       - datadog
@@ -401,6 +402,44 @@ For example::
     alert_text_args:
     - uri
     - num_matches
+
+ArabyBot (WhatsApp)
+~~~~~~~~~~~~~~~~~~~
+
+ArabyBot alerter sends each alert as a WhatsApp message, through `ArabyBot <https://arabybot.com>`__ and the official WhatsApp Business API. It needs an ArabyBot account with a WhatsApp number connected to it.
+
+The alerter requires the following options:
+
+``arabybot_send_key``: The send key, made under Developer tools in the ArabyBot dashboard. It starts with ``abk_``.
+
+``arabybot_to``: The number that receives the alert, as a quoted string with its country code, e.g. ``"14155550123"``, or a list of numbers. Each number gets its own message. WhatsApp groups are not supported.
+
+Optional:
+
+``arabybot_template``: The name of a WhatsApp template that Meta has approved, whose body has one variable, e.g. ``ElastAlert 2 reported: {{1}} Please check it.`` The variable receives the alert text, with its lines joined by semicolons because WhatsApp allows no line breaks there. By default the alert is sent as an ordinary text.
+
+``arabybot_template_language``: The language code of the template. Default: ``en``.
+
+``arabybot_from``: The number to send from, when the account has more than one.
+
+``arabybot_max_length``: The longest alert text to send. A longer one is cropped. Default: 4096, or 800 with a template, because WhatsApp allows 1024 characters there including the template's own words.
+
+``arabybot_proxy``: By default ElastAlert 2 will not use a network proxy to send notifications to ArabyBot. Set this option using ``hostname:port`` if you need to use a proxy. Only supports https.
+
+``arabybot_timeout``: How many seconds to wait for the API to answer. Default: 10.
+
+WhatsApp delivers an ordinary text only within 24 hours of the last message the recipient sent to your number. For alerts that must arrive at any time, set ``arabybot_template``.
+
+When a number can't be reached, the others still get their message, and the alert fails so that ElastAlert 2 may retry it later (see ``alert_time_limit``). Every attempt at one alert carries the same reference, so a number that already received it does not receive it twice.
+
+Example usage::
+
+    alert:
+      - "arabybot"
+    arabybot_send_key: "abk_xxxxx"
+    arabybot_to: ["14155550123", "201001234567"]
+    arabybot_template: "server_alert"
+    arabybot_template_language: "en"
 
 AWS SES (Amazon Simple Email Service)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
