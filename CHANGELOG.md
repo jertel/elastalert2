@@ -8,7 +8,7 @@
 - Improve silence checks and writeback logic for performance gains - [#1787](https://github.com/jertel/elastalert2/pull/1787) - @kingchun1991
 - [Notifly] New Notifly alerter - [#1789](https://github.com/jertel/elastalert2/pull/1789) - @AminDhouib
 - [Prometheus] Add the `elastalert_rule_silenced_until` metric, showing rule silence expirations (query key silences excluded) - [#1798](https://github.com/jertel/elastalert2/pull/1798) - @kingchun1991
-- Add `--unsilence` to end the silence of a rule set by `--silence` - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @kingchun1991
+- Add `--unsilence` to end the silence of a rule set by `--silence` - [#1803](https://github.com/jertel/elastalert2/pull/1803) - @kingchun1991
 
 ## Other changes
 - [PagerDuty] Pinned requests-ntlm2 to 6.6.0 since 7.x has breaking changes - [#1783](https://github.com/jertel/elastalert2/pull/1783) - @jertel
@@ -16,8 +16,8 @@
 - [Alertmanager] Alerts no longer show as starting in the future when `alertmanager_resolve_time` is used; introduced `startsAt` property - [#1788](https://github.com/jertel/elastalert2/pull/1788) - @victorhaggqvist
 - Python 3.15.2 to 3.15.3 - [#1795](https://github.com/jertel/elastalert2/pull/1795) - @nsano-rururu
 - Fix rules being disabled when a field such as `items[1]name` points to an array element that an event does not have, and support indexes above 9 - [#1796](https://github.com/jertel/elastalert2/pull/1796) - @Bungic
-- Fix `--rule` selecting every rule when `scan_subdirectories` is false - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @kingchun1991
-- Fix `--silence` ending in a traceback when `--rule` names no enabled rule, or when `--prometheus_port` is already in use - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @kingchun1991
+- Fix `--rule` selecting every rule when `scan_subdirectories` is false - [#1803](https://github.com/jertel/elastalert2/pull/1803) - @kingchun1991
+- Fix `--silence` ending in a traceback when `--rule` names no enabled rule, or when `--prometheus_port` is already in use - [#1803](https://github.com/jertel/elastalert2/pull/1803) - @kingchun1991
 
 # 2.32.0
 
