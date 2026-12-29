@@ -638,6 +638,8 @@ class FileRulesLoader(RulesLoader):
                 if not os.path.isdir(ruledir):
                     continue
                 for file in os.scandir(ruledir):
+                    if use_rule and use_rule != file.name:
+                        continue
                     fullpath = os.path.join(ruledir, file.name)
                     if os.path.isfile(fullpath) and self.is_yaml(file.name):
                         rule_files.append(fullpath)

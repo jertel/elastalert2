@@ -25,6 +25,7 @@ import pytz
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.executors.pool import ThreadPoolExecutor
 from croniter import croniter
+from elasticsearch.exceptions import AuthorizationException
 from elasticsearch.exceptions import ConnectionError
 from elasticsearch.exceptions import ElasticsearchException
 from elasticsearch.exceptions import NotFoundError
@@ -67,8 +68,11 @@ class ElastAlerter(object):
         parser.add_argument('--debug', action='store_true', dest='debug', help='Suppresses alerts and prints information instead. '
                                                                                'Not compatible with `--verbose`')
         parser.add_argument('--rule', dest='rule', help='Run only a specific rule (by filename, must still be in rules folder)')
-        parser.add_argument('--silence', dest='silence', help='Silence rule for a time period. Must be used with --rule. Usage: '
-                                                              '--silence <units>=<number>, eg. --silence hours=2')
+        silence_group = parser.add_mutually_exclusive_group()
+        silence_group.add_argument('--silence', dest='silence', help='Silence rule for a time period. Must be used with --rule. Usage: '
+                                                                     '--silence <units>=<number>, eg. --silence hours=2')
+        silence_group.add_argument('--unsilence', action='store_true', dest='unsilence',
+                                   help='End the silence set by --silence. Must be used with --rule.')
         parser.add_argument(
             "--silence_qk_value",
             dest="silence_qk_value",
@@ -140,6 +144,8 @@ class ElastAlerter(object):
         self.rules = self.rules_loader.load(self.conf, self.args)
 
         elastalert_logger.info(f'{len(self.rules)} rules loaded')
+        if self.args.rule and not self.rules:
+            elastalert_logger.warning('--rule %s did not load any rule' % (self.args.rule))
 
         self.max_query_size = self.conf['max_query_size']
         self.scroll_keepalive = self.conf['scroll_keepalive']
@@ -214,6 +220,8 @@ class ElastAlerter(object):
 
         if self.args.silence:
             self.silence()
+        if self.args.unsilence:
+            self.unsilence()
 
         self.alert_lock = threading.Lock()
 
@@ -963,6 +971,9 @@ class ElastAlerter(object):
 
         # Process any new matches
         num_matches = len(rule['type'].matches)
+        if num_matches:
+            # A silence only affects matches, so a run without any does not look
+            self.refresh_silence(rule)
         while rule['type'].matches:
             match = rule['type'].matches.pop(0)
             match['num_hits'] = self.thread_data.cumulative_hits
@@ -1894,6 +1905,10 @@ class ElastAlerter(object):
 
         # With --rule, self.rules will only contain that specific rule
         if not silence_cache_key:
+            if not self.rules:
+                elastalert_logger.error('--rule must name an enabled rule, but %s names none' % (self.args.rule))
+                exit(1)
+
             if self.args.silence_qk_value:
                 silence_cache_key = self.rules[0]['realert_key'] + "." + self.args.silence_qk_value
             else:
@@ -1910,6 +1925,83 @@ class ElastAlerter(object):
             exit(1)
 
         elastalert_logger.info('Success. %s will be silenced until %s' % (silence_cache_key, silence_ts))
+
+    def unsilence(self):
+        """ End the silence of a rule. --unsilence and --rule must be passed as args. """
+        if self.debug or self.args.silence_qk_value or not self.args.rule:
+            elastalert_logger.error('--unsilence must be used with --rule, and not with --debug or --silence_qk_value')
+            exit(1)
+
+        if len(self.rules) != 1:
+            elastalert_logger.error('--rule must name one enabled rule, but %s names %d' % (self.args.rule, len(self.rules)))
+            exit(1)
+
+        silence_cache_key = self.rules[0]['name'] + "._silence"
+        index = self.writeback_es.resolve_writeback_index(self.writeback_index, 'silence')
+        # Records of silences that have ended are never removed, and are not something to end
+        in_force = {'bool': {'must': [{'term': {'rule_name': silence_cache_key}},
+                                      {'range': {'until': {'gt': dt_to_ts(ts_now())}}}]}}
+        try:
+            # Makes a silence set just now deletable too
+            refreshed = self.refresh_if_allowed(index)
+            res = self.writeback_es.delete_by_query(index=index, body={'query': in_force})
+        except ElasticsearchException as e:
+            elastalert_logger.error('Failed to delete the silence from Elasticsearch: %s' % (e))
+            exit(1)
+
+        if not res['deleted']:
+            hint = '' if refreshed else '. This account may not refresh %s, so a silence set just now may have been missed: ' \
+                                        'try again shortly' % (index)
+            elastalert_logger.error('No silence of %s found%s' % (silence_cache_key, hint))
+            exit(1)
+
+        try:
+            # Until a refresh, running rules can still find the deleted silence
+            refreshed = self.refresh_if_allowed(index)
+        except ElasticsearchException as e:
+            elastalert_logger.warning('Could not refresh %s: %s' % (index, e))
+            refreshed = False
+
+        elastalert_logger.warning('Deleted %s silence(s) of %s' % (res['deleted'], silence_cache_key))
+        if not refreshed:
+            elastalert_logger.warning('The rule may stay silenced until Elasticsearch next refreshes %s' % (index))
+
+    def refresh_if_allowed(self, index):
+        """ Makes recent changes to index searchable. Returns False if the account may not refresh it. """
+        try:
+            self.writeback_es.indices.refresh(index=index)
+        except AuthorizationException:
+            return False
+        return True
+
+    def refresh_silence(self, rule):
+        """ If rule is silenced, ask Elasticsearch when its silence ends now: --unsilence may have deleted it, and
+        --silence may have set a shorter one since. """
+        silence_cache_key = rule['name'] + "._silence"
+        if not self.is_silenced(silence_cache_key, check_cache_only=True):
+            return
+
+        index = self.writeback_es.resolve_writeback_index(self.writeback_index, 'silence')
+        query = {'query': {'term': {'rule_name': silence_cache_key}}, 'sort': {'until': {'order': 'desc'}}}
+        try:
+            res = self.writeback_es.search(index=index, size=1, body=query, _source_includes=['until'])
+        except ElasticsearchException as e:
+            # Stay silenced until Elasticsearch can tell
+            elastalert_logger.warning('Could not check the silence of %s: %s' % (rule['name'], e))
+            return
+
+        # A shard that did not answer may be the one holding the silence
+        if res.get('timed_out') or res.get('_shards', {}).get('failed'):
+            elastalert_logger.warning('Could not check the silence of %s: only part of the index answered' % (rule['name']))
+            return
+
+        hits = res['hits']['hits']
+        until = ts_to_dt(hits[0]['_source']['until']) if hits else None
+        if until and ts_now() < until:
+            self.silence_cache[silence_cache_key] = (until, self.silence_cache[silence_cache_key][1])
+        else:
+            elastalert_logger.info('%s is no longer silenced' % (rule['name']))
+            del self.silence_cache[silence_cache_key]
 
     def set_realert(self, silence_cache_key, timestamp, exponent):
         """ Write a silence to Elasticsearch for silence_cache_key until timestamp. """
@@ -2162,12 +2254,15 @@ def main(args=None):
         args = sys.argv[1:]
     client = ElastAlerter(args)
 
+    if client.args.silence or client.args.unsilence:
+        # Done already. A running ElastAlert may hold the metrics port, so do not start the server
+        return
+
     if client.prometheus_port and not client.debug:
         p = PrometheusWrapper(client)
         p.start()
 
-    if not client.args.silence:
-        client.start()
+    client.start()
 
 
 if __name__ == '__main__':

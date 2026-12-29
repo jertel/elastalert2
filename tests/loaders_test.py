@@ -270,6 +270,14 @@ def test_file_rules_loader_get_names():
     assert len(paths) == 2
 
 
+@pytest.mark.parametrize('scan_subdirectories', [True, False])
+def test_get_names_of_one_rule(tmp_path, scan_subdirectories):
+    for name in ('a.yaml', 'b.yaml'):
+        (tmp_path / name).write_text('name: x')
+    conf = {'scan_subdirectories': scan_subdirectories, 'rules_folder': str(tmp_path)}
+    assert FileRulesLoader(conf).get_names(conf, 'b.yaml') == [str(tmp_path / 'b.yaml')]
+
+
 def test_load_rules():
     test_rule_copy = copy.deepcopy(test_rule)
     test_config_copy = copy.deepcopy(test_config)

@@ -6,10 +6,13 @@ import threading
 import elasticsearch
 from unittest import mock
 import pytest
+from elasticsearch.exceptions import AuthorizationException
 from elasticsearch.exceptions import ConnectionError
 from elasticsearch.exceptions import ElasticsearchException
 
 from elastalert.alerts import Alerter
+from elastalert.elastalert import ElastAlerter
+from elastalert.elastalert import main
 from elastalert.enhancements import BaseEnhancement
 from elastalert.enhancements import DropMatchException
 from elastalert.enhancements import TimeEnhancement
@@ -645,11 +648,18 @@ def test_agg_with_aggregation_key(ea):
     assert ea.writeback_es.search.call_args_list[9][1]['size'] == 1337
 
 
+def silence_found(until):
+    """ The silence index's answer to a search for a silence that ends at until, or for none """
+    return {'hits': {'hits': [{'_source': {'until': dt_to_ts(until)}}] if until else []}}
+
+
 def test_silence(ea):
     # Silence test rule for 4 hours
     ea.args.rule = 'test_rule.yaml'  # Not a real name, just has to be set
     ea.args.silence = 'hours=4'
     ea.silence()
+    # The silence index holds what --silence wrote
+    ea.writeback_es.search.return_value = silence_found(ts_now() + datetime.timedelta(hours=4))
 
     # Don't alert even with a match
     match = [{'@timestamp': '2014-11-17T00:00:00'}]
@@ -667,6 +677,186 @@ def test_silence(ea):
             mock_ts.return_value = ts_to_dt(dt_to_ts(datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(hours=5)))
             ea.run_rule(ea.rules[0], END, START)
     assert ea.rules[0]['alert'][0].alert.call_count == 1
+
+
+def test_unsilence(ea):
+    ea.args.rule = 'test_rule.yaml'  # Not a real name, just has to be set
+    ea.args.silence_qk_value = None
+    calls = mock.Mock()
+    calls.attach_mock(ea.writeback_es.indices.refresh, 'refresh')
+    calls.attach_mock(ea.writeback_es.delete_by_query, 'delete_by_query')
+    now = ts_now()
+    with mock.patch('elastalert.elastalert.ts_now', return_value=now):
+        ea.unsilence()
+    # Only a silence still in force is one to end
+    in_force = {'bool': {'must': [{'term': {'rule_name': 'anytest._silence'}},
+                                  {'range': {'until': {'gt': dt_to_ts(now)}}}]}}
+    # Refreshed before, to delete a silence set just now, and after, so running rules no longer find it
+    assert calls.mock_calls == [
+        mock.call.refresh(index='wb'),
+        mock.call.delete_by_query(index='wb', body={'query': in_force}),
+        mock.call.refresh(index='wb'),
+    ]
+
+
+@pytest.mark.parametrize('refresh', [
+    [AuthorizationException(403, 'forbidden')] * 2,
+    [None, ElasticsearchException('down')],
+])
+def test_unsilence_succeeds_without_refresh(ea, caplog, refresh):
+    ea.args.rule = 'test_rule.yaml'
+    ea.args.silence_qk_value = None
+    ea.writeback_es.indices.refresh.side_effect = refresh
+    ea.unsilence()
+    ea.writeback_es.delete_by_query.assert_called_once()
+    assert 'Deleted 1 silence(s) of anytest._silence' in caplog.text
+    assert 'may stay silenced until' in caplog.text
+
+
+@pytest.mark.parametrize('refresh, hint', [(None, False), (AuthorizationException(403, 'forbidden'), True)])
+def test_unsilence_fails_if_there_is_no_silence(ea, caplog, refresh, hint):
+    ea.args.rule = 'test_rule.yaml'
+    ea.args.silence_qk_value = None
+    ea.writeback_es.indices.refresh.side_effect = refresh
+    ea.writeback_es.delete_by_query.return_value = {'deleted': 0}
+    with pytest.raises(SystemExit) as error:
+        ea.unsilence()
+    assert error.value.code == 1
+    assert 'No silence of anytest._silence found' in caplog.text
+    assert ('try again shortly' in caplog.text) == hint
+
+
+@pytest.mark.parametrize('rule, silence_qk_value, debug', [
+    (None, None, False),
+    ('test_rule.yaml', 'qlo', False),
+    ('test_rule.yaml', None, True),
+])
+def test_unsilence_refuses_other_arguments(ea, rule, silence_qk_value, debug):
+    ea.args.rule, ea.args.silence_qk_value, ea.debug = rule, silence_qk_value, debug
+    with pytest.raises(SystemExit):
+        ea.unsilence()
+    ea.writeback_es.delete_by_query.assert_not_called()
+
+
+@pytest.mark.parametrize('matching_rules', [0, 2])
+def test_unsilence_needs_exactly_one_rule(ea, matching_rules):
+    ea.args.rule = 'test_rule.yaml'
+    ea.args.silence_qk_value = None
+    ea.rules = ea.rules * matching_rules
+    with pytest.raises(SystemExit) as error:
+        ea.unsilence()
+    assert error.value.code == 1
+    ea.writeback_es.delete_by_query.assert_not_called()
+
+
+def test_unsilence_fails_if_elasticsearch_does(ea):
+    ea.args.rule = 'test_rule.yaml'
+    ea.args.silence_qk_value = None
+    ea.writeback_es.delete_by_query.side_effect = ElasticsearchException('down')
+    with pytest.raises(SystemExit) as error:
+        ea.unsilence()
+    assert error.value.code == 1
+
+
+@pytest.mark.parametrize('index, alerts', [
+    ('same', 0),
+    ('empty', 1),
+    ('down', 0),
+    ('shard failed', 0),
+    ('timed out', 0),
+])
+def test_silenced_rule_checks_for_unsilence(ea, index, alerts):
+    until = ts_now() + datetime.timedelta(hours=4)
+    ea.silence_cache['anytest._silence'] = (until, 0)
+    if index == 'down':
+        ea.writeback_es.search.side_effect = ElasticsearchException('down')
+    else:
+        answer = silence_found(until if index == 'same' else None)
+        answer.update(timed_out=index == 'timed out', _shards={'failed': int(index == 'shard failed')})
+        ea.writeback_es.search.return_value = answer
+    ea.rules[0]['type'].matches = [{'@timestamp': '2014-11-17T00:00:00'}]
+    with mock.patch('elastalert.elastalert.elasticsearch_client'):
+        ea.run_rule(ea.rules[0], END, START)
+    assert ea.rules[0]['alert'][0].alert.call_count == alerts
+
+
+def test_unsilence_then_shorter_silence_ends_on_time(ea):
+    # Silenced for 30 days by mistake, then --unsilence and --silence hours=1 before the rule's next run
+    ea.silence_cache['anytest._silence'] = (ts_now() + datetime.timedelta(days=30), 0)
+    shorter = ts_to_dt(dt_to_ts(ts_now() + datetime.timedelta(hours=1)))
+    ea.writeback_es.search.return_value = silence_found(shorter)
+    ea.refresh_silence(ea.rules[0])
+    assert ea.silence_cache['anytest._silence'] == (shorter, 0)
+
+
+def test_silence_that_has_ended_in_the_index_is_dropped(ea):
+    # --unsilence deleted the silence in force, and left the record of an earlier one that has ended
+    ea.silence_cache['anytest._silence'] = (ts_now() + datetime.timedelta(hours=4), 0)
+    ea.writeback_es.search.return_value = silence_found(ts_now() - datetime.timedelta(hours=1))
+    ea.refresh_silence(ea.rules[0])
+    assert 'anytest._silence' not in ea.silence_cache
+
+
+@pytest.mark.parametrize('args, warns', [(['--rule', 'typo.yaml'], True), ([], False)])
+def test_warns_when_rule_loads_nothing(ea, caplog, args, warns):
+    ea.conf['rules_loader'].load.return_value = []
+    with mock.patch('elastalert.elastalert.load_conf', return_value=ea.conf):
+        with mock.patch('elastalert.elastalert.BackgroundScheduler'):
+            ElastAlerter(args)
+    assert ('--rule typo.yaml did not load any rule' in caplog.text) == warns
+
+
+def test_rule_that_is_not_silenced_does_not_check_for_unsilence(ea):
+    ea.refresh_silence(ea.rules[0])
+    ea.writeback_es.search.assert_not_called()
+
+
+def test_silenced_rule_without_matches_does_not_check_for_unsilence(ea):
+    ea.silence_cache['anytest._silence'] = (ts_now() + datetime.timedelta(hours=4), 0)
+    with mock.patch('elastalert.elastalert.elasticsearch_client'):
+        ea.run_rule(ea.rules[0], END, START)
+    ea.writeback_es.search.assert_not_called()
+
+
+def test_silence_needs_a_rule(ea, caplog):
+    ea.args.rule = 'test_rule.yaml'
+    ea.args.silence = 'hours=4'
+    ea.rules = []
+    with pytest.raises(SystemExit) as error:
+        ea.silence()
+    assert error.value.code == 1
+    assert '--rule must name an enabled rule, but test_rule.yaml names none' in caplog.text
+    ea.writeback_es.index.assert_not_called()
+
+
+@pytest.mark.parametrize('port', [None, 8000])
+@pytest.mark.parametrize('silence, unsilence, starts', [('hours=4', False, 0), (None, True, 0), (None, False, 1)])
+def test_main_does_not_start_to_silence_or_unsilence(silence, unsilence, starts, port):
+    with mock.patch('elastalert.elastalert.ElastAlerter') as client:
+        client.return_value.args = mock.Mock(silence=silence, unsilence=unsilence)
+        client.return_value.prometheus_port = port
+        client.return_value.debug = False
+        with mock.patch('elastalert.elastalert.PrometheusWrapper') as prometheus:
+            # main() would otherwise leave its SIGINT handler installed in the test process
+            with mock.patch('elastalert.elastalert.signal.signal'):
+                main(['--rule', 'test_rule.yaml'])
+    assert client.return_value.start.call_count == starts
+    # The metrics port may be held by a running ElastAlert
+    assert prometheus.return_value.start.call_count == (starts if port else 0)
+
+
+@pytest.mark.parametrize('args, calls', [(['--unsilence'], 1), ([], 0)])
+def test_unsilence_argument(ea, args, calls):
+    with mock.patch('elastalert.elastalert.load_conf', return_value=ea.conf):
+        with mock.patch('elastalert.elastalert.BackgroundScheduler'):
+            with mock.patch.object(ElastAlerter, 'unsilence') as unsilence:
+                ElastAlerter(['--rule', 'test_rule.yaml'] + args)
+    assert unsilence.call_count == calls
+
+
+def test_silence_and_unsilence_cannot_be_used_together(ea):
+    with pytest.raises(SystemExit):
+        ea.parse_args(['--silence', 'hours=4', '--unsilence'])
 
 
 def test_compound_query_key(ea):

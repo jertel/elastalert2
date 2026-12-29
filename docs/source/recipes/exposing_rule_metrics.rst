@@ -74,8 +74,8 @@ Elasticsearch/OpenSearch is still starting, the metric is empty and the read is 
    This metric is **partial**: ``--silence_qk_value`` and ``realert`` silences are not listed, because the silence index
    cannot tell the two apart. A rule with no value may still be silencing some of its query key values.
 
-   It follows the index. If you delete a silence record by hand, a process that has already loaded that silence keeps
-   applying it until it ends.
+   It follows the index. After ``--unsilence``, or after you delete a ``--silence`` record by hand, the rule's value
+   goes away at the next read, and a running process stops applying that silence when the rule next has a match.
 
 To show the seconds each silence has left::
 
