@@ -3,9 +3,9 @@
 ## Guidelines
 
 PRs are welcome, but must include tests, when possible. PRs will not be merged if they do not pass
-the automated CI workflows. To test your changes before creating a PR, run
+the automated CI workflows or do not include a completed checklist. To test your changes before creating a PR, run
 `sudo make clean; sudo make test-docker` from the root of the repository (requires Docker to be
-running on your machine).
+running on your machine). Additionally, all changes must be end-to-end tested. This is in addition to the required unit tests. For example, if you are changing an alerter, you must run the locally built ElastAlert 2 application and force an alert to the destination being modified. 
 
 Make sure you follow the existing coding style from the existing codebase. Do not reformat the existing code to fit your own personal style.
 
