@@ -685,11 +685,16 @@ def test_unsilence(ea):
     calls = mock.Mock()
     calls.attach_mock(ea.writeback_es.indices.refresh, 'refresh')
     calls.attach_mock(ea.writeback_es.delete_by_query, 'delete_by_query')
-    ea.unsilence()
+    now = ts_now()
+    with mock.patch('elastalert.elastalert.ts_now', return_value=now):
+        ea.unsilence()
+    # Only a silence still in force is one to end
+    in_force = {'bool': {'must': [{'term': {'rule_name': 'anytest._silence'}},
+                                  {'range': {'until': {'gt': dt_to_ts(now)}}}]}}
     # Refreshed before, to delete a silence set just now, and after, so running rules no longer find it
     assert calls.mock_calls == [
         mock.call.refresh(index='wb'),
-        mock.call.delete_by_query(index='wb', body={'query': {'term': {'rule_name': 'anytest._silence'}}}),
+        mock.call.delete_by_query(index='wb', body={'query': in_force}),
         mock.call.refresh(index='wb'),
     ]
 
@@ -784,18 +789,60 @@ def test_unsilence_then_shorter_silence_ends_on_time(ea):
     assert ea.silence_cache['anytest._silence'] == (shorter, 0)
 
 
+def test_silence_that_has_ended_in_the_index_is_dropped(ea):
+    # --unsilence deleted the silence in force, and left the record of an earlier one that has ended
+    ea.silence_cache['anytest._silence'] = (ts_now() + datetime.timedelta(hours=4), 0)
+    ea.writeback_es.search.return_value = silence_found(ts_now() - datetime.timedelta(hours=1))
+    ea.refresh_silence(ea.rules[0])
+    assert 'anytest._silence' not in ea.silence_cache
+
+
+@pytest.mark.parametrize('args, warns', [(['--rule', 'typo.yaml'], True), ([], False)])
+def test_warns_when_rule_loads_nothing(ea, caplog, args, warns):
+    ea.conf['rules_loader'].load.return_value = []
+    with mock.patch('elastalert.elastalert.load_conf', return_value=ea.conf):
+        with mock.patch('elastalert.elastalert.BackgroundScheduler'):
+            ElastAlerter(args)
+    assert ('--rule typo.yaml did not load any rule' in caplog.text) == warns
+
+
 def test_rule_that_is_not_silenced_does_not_check_for_unsilence(ea):
     ea.refresh_silence(ea.rules[0])
     ea.writeback_es.search.assert_not_called()
 
 
+def test_silenced_rule_without_matches_does_not_check_for_unsilence(ea):
+    ea.silence_cache['anytest._silence'] = (ts_now() + datetime.timedelta(hours=4), 0)
+    with mock.patch('elastalert.elastalert.elasticsearch_client'):
+        ea.run_rule(ea.rules[0], END, START)
+    ea.writeback_es.search.assert_not_called()
+
+
+def test_silence_needs_a_rule(ea, caplog):
+    ea.args.rule = 'test_rule.yaml'
+    ea.args.silence = 'hours=4'
+    ea.rules = []
+    with pytest.raises(SystemExit) as error:
+        ea.silence()
+    assert error.value.code == 1
+    assert '--rule must name an enabled rule, but test_rule.yaml names none' in caplog.text
+    ea.writeback_es.index.assert_not_called()
+
+
+@pytest.mark.parametrize('port', [None, 8000])
 @pytest.mark.parametrize('silence, unsilence, starts', [('hours=4', False, 0), (None, True, 0), (None, False, 1)])
-def test_main_does_not_start_to_silence_or_unsilence(silence, unsilence, starts):
+def test_main_does_not_start_to_silence_or_unsilence(silence, unsilence, starts, port):
     with mock.patch('elastalert.elastalert.ElastAlerter') as client:
         client.return_value.args = mock.Mock(silence=silence, unsilence=unsilence)
-        client.return_value.prometheus_port = None
-        main(['--rule', 'test_rule.yaml'])
+        client.return_value.prometheus_port = port
+        client.return_value.debug = False
+        with mock.patch('elastalert.elastalert.PrometheusWrapper') as prometheus:
+            # main() would otherwise leave its SIGINT handler installed in the test process
+            with mock.patch('elastalert.elastalert.signal.signal'):
+                main(['--rule', 'test_rule.yaml'])
     assert client.return_value.start.call_count == starts
+    # The metrics port may be held by a running ElastAlert
+    assert prometheus.return_value.start.call_count == (starts if port else 0)
 
 
 @pytest.mark.parametrize('args, calls', [(['--unsilence'], 1), ([], 0)])

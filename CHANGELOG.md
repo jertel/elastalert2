@@ -17,6 +17,7 @@
 - Python 3.15.2 to 3.15.3 - [#1795](https://github.com/jertel/elastalert2/pull/1795) - @nsano-rururu
 - Fix rules being disabled when a field such as `items[1]name` points to an array element that an event does not have, and support indexes above 9 - [#1796](https://github.com/jertel/elastalert2/pull/1796) - @Bungic
 - Fix `--rule` selecting every rule when `scan_subdirectories` is false - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @kingchun1991
+- Fix `--silence` ending in a traceback when `--rule` names no enabled rule, or when `--prometheus_port` is already in use - [#TBD](https://github.com/jertel/elastalert2/pull/TBD) - @kingchun1991
 
 # 2.32.0
 

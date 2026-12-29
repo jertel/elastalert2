@@ -43,9 +43,12 @@ days, weeks, hours, minutes or seconds. <number> is an integer. For example,
 generating any alerts for 4 hours.
 
 ``--unsilence`` ends the silence set by ``--silence`` early. The rule must be specified using ``--rule``. For example,
-``--rule noisy_rule.yaml --unsilence`` lets noisy_rule generate alerts again, from its next run. It does not end a
-silence set with ``--silence_qk_value``. It exits with an error if it finds no silence to end. If the account may not
-refresh the silence index, the rule can stay silenced until Elasticsearch next refreshes it.
+``--rule noisy_rule.yaml --unsilence`` lets noisy_rule generate alerts again, from its next run. Matches ignored while
+it was silenced are not alerted afterwards. It does not end a silence set with ``--silence_qk_value``, or one started by
+``realert``. It exits with an error if no silence is in force. The account needs permission to delete from the silence
+index. If it may not refresh that index, the rule can stay silenced until Elasticsearch next refreshes it.
+
+A new ``--silence`` does not cut a longer one short. To shorten a silence, use ``--unsilence`` first.
 
 ``--silence_qk_value <value`` will silence the rule only for the given 
 query key value. This parameter is intended to be used with the ``--rule`` 

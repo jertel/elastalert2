@@ -144,6 +144,8 @@ class ElastAlerter(object):
         self.rules = self.rules_loader.load(self.conf, self.args)
 
         elastalert_logger.info(f'{len(self.rules)} rules loaded')
+        if self.args.rule and not self.rules:
+            elastalert_logger.warning('--rule %s did not load any rule' % (self.args.rule))
 
         self.max_query_size = self.conf['max_query_size']
         self.scroll_keepalive = self.conf['scroll_keepalive']
@@ -968,8 +970,10 @@ class ElastAlerter(object):
             rule['type'].garbage_collect(endtime)
 
         # Process any new matches
-        self.refresh_silence(rule)
         num_matches = len(rule['type'].matches)
+        if num_matches:
+            # A silence only affects matches, so a run without any does not look
+            self.refresh_silence(rule)
         while rule['type'].matches:
             match = rule['type'].matches.pop(0)
             match['num_hits'] = self.thread_data.cumulative_hits
@@ -1901,6 +1905,10 @@ class ElastAlerter(object):
 
         # With --rule, self.rules will only contain that specific rule
         if not silence_cache_key:
+            if not self.rules:
+                elastalert_logger.error('--rule must name an enabled rule, but %s names none' % (self.args.rule))
+                exit(1)
+
             if self.args.silence_qk_value:
                 silence_cache_key = self.rules[0]['realert_key'] + "." + self.args.silence_qk_value
             else:
@@ -1930,10 +1938,13 @@ class ElastAlerter(object):
 
         silence_cache_key = self.rules[0]['name'] + "._silence"
         index = self.writeback_es.resolve_writeback_index(self.writeback_index, 'silence')
+        # Records of silences that have ended are never removed, and are not something to end
+        in_force = {'bool': {'must': [{'term': {'rule_name': silence_cache_key}},
+                                      {'range': {'until': {'gt': dt_to_ts(ts_now())}}}]}}
         try:
             # Makes a silence set just now deletable too
             refreshed = self.refresh_if_allowed(index)
-            res = self.writeback_es.delete_by_query(index=index, body={'query': {'term': {'rule_name': silence_cache_key}}})
+            res = self.writeback_es.delete_by_query(index=index, body={'query': in_force})
         except ElasticsearchException as e:
             elastalert_logger.error('Failed to delete the silence from Elasticsearch: %s' % (e))
             exit(1)
@@ -1984,8 +1995,9 @@ class ElastAlerter(object):
             elastalert_logger.warning('Could not check the silence of %s: only part of the index answered' % (rule['name']))
             return
 
-        if res['hits']['hits']:
-            until = ts_to_dt(res['hits']['hits'][0]['_source']['until'])
+        hits = res['hits']['hits']
+        until = ts_to_dt(hits[0]['_source']['until']) if hits else None
+        if until and ts_now() < until:
             self.silence_cache[silence_cache_key] = (until, self.silence_cache[silence_cache_key][1])
         else:
             elastalert_logger.info('%s is no longer silenced' % (rule['name']))
@@ -2242,12 +2254,15 @@ def main(args=None):
         args = sys.argv[1:]
     client = ElastAlerter(args)
 
+    if client.args.silence or client.args.unsilence:
+        # Done already. A running ElastAlert may hold the metrics port, so do not start the server
+        return
+
     if client.prometheus_port and not client.debug:
         p = PrometheusWrapper(client)
         p.start()
 
-    if not client.args.silence and not client.args.unsilence:
-        client.start()
+    client.start()
 
 
 if __name__ == '__main__':
